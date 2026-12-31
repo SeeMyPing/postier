@@ -373,6 +373,35 @@ kumo.on('should_enqueue_log_record', function(msg, hook_name)
   return true
 end)
 
+-- Upper bound of what is kept of a quoted message. Real headers are far
+-- below it; a report comes from outside and may contain anything.
+local MAX_QUOTED_HEADERS = 64 * 1024
+
+-- Keep only the headers of the message a complaint quotes. ingest reads
+-- nothing else of it, and a batch of whole messages, 25 MiB each, would
+-- exceed what ingest takes in one request: all its records would be refused.
+local function trim_quoted_message(record)
+  local report = record.feedback_report
+  if type(report) ~= 'table' or report.original_message == nil then
+    return
+  end
+  local text = report.original_message
+  if type(text) ~= 'string' then
+    -- Not UTF-8: a list of byte values, which ingest does not read.
+    report.original_message = nil
+    return
+  end
+  local head = text:sub(1, MAX_QUOTED_HEADERS)
+  local _, stop = head:find '\r?\n\r?\n'
+  if stop then
+    head = head:sub(1, stop)
+  elseif #text > #head then
+    -- Cut after a whole line, which never splits a character.
+    head = head:match '^.*\n'
+  end
+  report.original_message = head
+end
+
 kumo.on(HOOK_CONSTRUCTOR, function(domain, tenant, campaign)
   local hook = section 'log_hook'
   if not hook.url then
@@ -388,7 +417,9 @@ kumo.on(HOOK_CONSTRUCTOR, function(domain, tenant, campaign)
   function connection:send_batch(messages)
     local records = {}
     for _, m in ipairs(messages) do
-      table.insert(records, m:get_meta 'log_record')
+      local record = m:get_meta 'log_record'
+      trim_quoted_message(record)
+      table.insert(records, record)
     end
 
     local response = client

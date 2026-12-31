@@ -92,7 +92,7 @@ milestone: ## Phase 0 milestone: 10 000 messages while ingest and dispatch are k
 
 .PHONY: bench-attachments
 bench-attachments: ## Send files through the running bench and compare what is received
-	POSTIER_API_KEY=$${POSTIER_API_KEY:-$(BENCH_API_KEY)} go run ./test/attachments
+	POSTIER_API_KEY=$${POSTIER_API_KEY:-$(BENCH_API_KEY)} go run ./test/attachments -compose "$(COMPOSE)"
 
 .PHONY: capture
 capture: ## Refresh internal/kumo/testdata from a capture directory: make capture DIR=…

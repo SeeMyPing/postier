@@ -7,7 +7,8 @@
 // It sends through the public API and reads what Mailpit received, after
 // KumoMTA signed and delivered it. It also checks what a unit test cannot:
 // that KumoMTA takes the largest message Postier accepts, in both directions
-// (injection, and a complaint that quotes the whole message).
+// (injection, and a complaint that quotes the whole message), and that the
+// complaints piled up while ingest was down still fit in its requests.
 package main
 
 import (
@@ -16,12 +17,15 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -46,8 +50,9 @@ func random(n int) []byte {
 const maxTotal = 15 << 20 // the documented limit
 
 type bench struct {
-	api, mailpit, key string
-	http              *http.Client
+	api, mailpit, sink, key string
+	compose                 []string // the command that drives the bench
+	http                    *http.Client
 }
 
 func (b *bench) call(ctx context.Context, method, target string, body any) (int, []byte, error) {
@@ -233,6 +238,95 @@ func (b *bench) complaint(ctx context.Context, to string) error {
 	return b.settle(ctx, id, "complained")
 }
 
+// composeRun runs a compose command on the bench and returns its output.
+func (b *bench) composeRun(ctx context.Context, args ...string) (string, error) {
+	args = append(b.compose[1:len(b.compose):len(b.compose)], args...)
+	out, err := exec.CommandContext(ctx, b.compose[0], args...).CombinedOutput() //nolint:gosec // the operator's own command
+	if err != nil {
+		return "", fmt.Errorf("compose %s: %w: %s", strings.Join(args, " "), err, out)
+	}
+	return string(out), nil
+}
+
+// reports returns how many complaints the sink has sent.
+func (b *bench) reports(ctx context.Context) (int, error) {
+	var st struct {
+		Reports map[string]int `json:"reports"`
+	}
+	err := b.get(ctx, b.sink+"/stats", &st)
+	return st.Reports["arf"], err
+}
+
+// backlog kills ingest while n complaints quoting a large message come in.
+// KumoMTA then sends them grouped: ingest must take every batch. Whole, five
+// of these messages in a batch are enough to exceed what it takes.
+func (b *bench) backlog(ctx context.Context, prefix string, n int) (err error) {
+	before, err := b.reports(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := b.composeRun(ctx, "kill", "ingest"); err != nil {
+		return err
+	}
+	started := false
+	defer func() {
+		if !started { // never leave the bench without ingest
+			_, startErr := b.composeRun(context.WithoutCancel(ctx), "start", "ingest")
+			err = errors.Join(err, startErr)
+		}
+	}()
+
+	// Not the largest size: the records of a few of those would be enough to
+	// make KumoMTA short of memory on a small bench, and it would group less.
+	files := []attachment{file("large.bin", "application/octet-stream", "", random(10<<20))}
+	ids := make([]string, n)
+	for i := range ids {
+		code, id, raw, err := b.send(ctx, fmt.Sprintf("%s-%d@sink.test", prefix, i), files)
+		if err != nil {
+			return err
+		}
+		if code != http.StatusAccepted {
+			return fmt.Errorf("HTTP %d: %s", code, raw)
+		}
+		ids[i] = id
+	}
+	for {
+		now, err := b.reports(ctx)
+		if err != nil {
+			return err
+		}
+		if now-before >= n {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%d complaints sent, want %d", now-before, n)
+		case <-time.After(time.Second):
+		}
+	}
+
+	restart := time.Now().UTC().Format(time.RFC3339)
+	if _, err := b.composeRun(ctx, "start", "ingest"); err != nil {
+		return err
+	}
+	started = true
+	for _, id := range ids {
+		if err := b.settle(ctx, id, "complained"); err != nil {
+			return err
+		}
+	}
+	// A refused batch may still get through later, regrouped by chance: the
+	// statuses alone would not tell.
+	logs, err := b.composeRun(ctx, "logs", "--since", restart, "ingest")
+	if err != nil {
+		return err
+	}
+	if refused := strings.Count(logs, "batch refused"); refused > 0 {
+		return fmt.Errorf("ingest refused %d batches", refused)
+	}
+	return nil
+}
+
 func main() { os.Exit(run()) }
 
 // run returns the process exit code: 0 when every check passes.
@@ -240,10 +334,19 @@ func run() int {
 	var (
 		api     = flag.String("api", "http://localhost:8080", "base URL of the Postier API")
 		mailpit = flag.String("mailpit", "http://localhost:8025", "base URL of Mailpit")
-		timeout = flag.Duration("timeout", 2*time.Minute, "how long each check may take")
+		sink    = flag.String("sink", "http://localhost:8026", "base URL of smtpsink")
+		compose = flag.String("compose", "docker compose", "compose command of the bench, used to stop and start ingest")
+		timeout = flag.Duration("timeout", 5*time.Minute, "how long each check may take")
 	)
 	flag.Parse()
-	b := &bench{api: *api, mailpit: *mailpit, key: os.Getenv("POSTIER_API_KEY"), http: &http.Client{Timeout: time.Minute}}
+	b := &bench{
+		api: *api, mailpit: *mailpit, sink: *sink, key: os.Getenv("POSTIER_API_KEY"),
+		compose: strings.Fields(*compose), http: &http.Client{Timeout: time.Minute},
+	}
+	if len(b.compose) == 0 {
+		fmt.Println("FAIL: -compose is empty")
+		return 1
+	}
 	if b.key == "" {
 		fmt.Println("FAIL: POSTIER_API_KEY is not set")
 		return 1
@@ -277,6 +380,9 @@ func run() int {
 		}},
 		{"complaint quoting the largest message", func(ctx context.Context) error {
 			return b.complaint(ctx, "fbl-"+run+"@sink.test")
+		}},
+		{"complaints quoting large messages, after an ingest outage", func(ctx context.Context) error {
+			return b.backlog(ctx, "fbl-"+run, 8)
 		}},
 		{"21 files refused", func(ctx context.Context) error {
 			return b.refused(ctx, "x@example.org", many, http.StatusUnprocessableEntity, "attachments")
