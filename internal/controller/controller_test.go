@@ -201,12 +201,14 @@ func newSuite(t *testing.T) *suite {
 	signer, _ := domain.NewSigner([]byte(strings.Repeat("k", domain.MinSigningKeyLen)))
 	dns := &fakeDNS{txt: map[string][]string{}, mx: map[string][]string{}}
 	cfg := &Config{
-		Client: mgr.GetClient(), DB: store.WrapSystem(pool), Signer: signer, DNS: dns,
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+		DB: store.WrapSystem(pool), Signer: signer, DNS: dns,
 		Namespace: systemNamespace, BaseConfigMap: "base", DataConfigMap: "data",
 		DKIMSecret: "dkim", DKIMKeyDir: "/keys", KumoPodLabels: map[string]string{"component": "kumomta"},
 	}
 	for _, r := range []interface{ SetupWithManager(ctrl.Manager) error }{
 		&ProjectReconciler{Config: cfg}, &SendingDomainReconciler{Config: cfg}, &ApiCredentialReconciler{Config: cfg},
+		&WebhookEndpointReconciler{Config: cfg},
 	} {
 		if err := r.SetupWithManager(mgr); err != nil {
 			t.Fatal(err)

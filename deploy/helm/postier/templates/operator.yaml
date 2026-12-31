@@ -19,19 +19,20 @@ metadata:
     {{- include "postier.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["postier.dev"]
-    resources: ["projects", "sendingdomains", "apicredentials"]
+    resources: ["projects", "sendingdomains", "apicredentials", "webhookendpoints"]
     # update: to add and remove its finalizer.
     verbs: ["get", "list", "watch", "update", "patch"]
   - apiGroups: ["postier.dev"]
-    resources: ["projects/status", "sendingdomains/status", "apicredentials/status"]
+    resources: ["projects/status", "sendingdomains/status", "apicredentials/status", "webhookendpoints/status"]
     verbs: ["get", "update", "patch"]
   - apiGroups: ["postier.dev"]
-    resources: ["projects/finalizers", "sendingdomains/finalizers", "apicredentials/finalizers"]
+    resources: ["projects/finalizers", "sendingdomains/finalizers", "apicredentials/finalizers", "webhookendpoints/finalizers"]
     verbs: ["update"]
-  # An API key is written to a Secret next to its ApiCredential, in whatever
-  # namespace that is: hence a cluster-wide rule. RBAC cannot filter by
-  # label; the operator itself only caches, reads and adopts the Secrets it
-  # created and labelled.
+  # An API key is written to a Secret next to its ApiCredential, a signing
+  # secret to one next to its WebhookEndpoint, in whatever namespace that is:
+  # hence a cluster-wide rule. RBAC cannot filter by label; the operator
+  # itself only caches the Secrets it created and labelled. The only others
+  # it reads are those a WebhookEndpoint names, and it never writes to them.
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "list", "watch", "create", "update", "delete"]

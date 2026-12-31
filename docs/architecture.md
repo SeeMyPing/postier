@@ -239,8 +239,10 @@ CREATE TABLE suppressions (tenant_id uuid, project_id uuid, addr_hash bytea, add
 CREATE TABLE idempotency_keys (project_id uuid, key text, request_hash bytea,
                                response jsonb, expires_at timestamptz,
                                PRIMARY KEY (project_id, key));
-CREATE TABLE webhook_deliveries (id uuid PRIMARY KEY, endpoint_id uuid, event_id uuid,
-                                 attempt int, next_at timestamptz, last_status int);
+CREATE TABLE webhook_deliveries (id uuid PRIMARY KEY, tenant_id uuid, endpoint_id uuid, event_id uuid,
+                                 status text,  -- pending | delivered | dead | canceled
+                                 attempt int, next_at timestamptz, last_status int,
+                                 created_at timestamptz);
 ```
 
 Tables de configuration (miroirs des CRD) : `tenants`, `projects`, `api_credentials` (préfixe + hash SHA-256), `sending_domains`, `ip_pools`, `webhook_endpoints`. Index clés : `(project_id, created_at DESC)`, `(project_id, rcpt_addr, created_at DESC)` pour la recherche par destinataire, et un GIN sur `tags`.
@@ -380,7 +382,7 @@ L'acquittement HTTP vers KumoMTA ne part qu'après le commit du lot. Un `ingest`
 ### Webhooks
 
 - **Format** : spec Standard Webhooks. En-têtes `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256, préfixe `v1,`). Les clients vérifient avec les bibliothèques existantes, sans code propre à Postier.
-- **Types** : `email.accepted`, `email.queued`, `email.deferred`, `email.delivered`, `email.bounced`, `email.complained`, `email.expired`, `email.suppressed`, `email.opened`, `email.clicked`.
+- **Types** : `email.accepted`, `email.queued`, `email.deferred`, `email.delivered`, `email.bounced`, `email.complained`, `email.expired`, `email.suppressed`, `email.rejected`, `email.canceled`, `email.opened`, `email.clicked`. Les deux derniers attendent le tracking (v0.5).
 - **Charge utile** : l'événement, l'état courant du message, ses `tags` et `metadata`. Le client n'a pas besoin d'un appel API de retour pour corréler.
 - **Retries** : 5 s, 30 s, 2 min, 10 min, 1 h, 3 h, 6 h, puis 12 h, soit environ 22 h. Ensuite la livraison passe en `dead`, visible et rejouable par API.
 - **Endpoint malade** : après 3 jours d'échecs continus, l'endpoint est désactivé et le CRD passe en condition `Ready=False / ConsecutiveFailures`.

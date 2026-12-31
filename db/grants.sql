@@ -14,10 +14,13 @@ GRANT EXECUTE ON FUNCTION postier_ensure_partitions(int) TO postier_system;
 -- postier_app: the entry points. Reads configuration, accepts messages,
 -- enqueues the injection job. It can neither rewrite history nor touch
 -- another role's tables.
-GRANT SELECT ON tenants, projects, api_credentials, sending_domains TO postier_app;
+GRANT SELECT ON tenants, projects, api_credentials, sending_domains, webhook_endpoints TO postier_app;
 -- Read by `postier wait-db`, to know whether the schema is recent enough.
 GRANT SELECT ON goose_db_version TO postier_app;
 GRANT SELECT, INSERT ON messages, events, message_contents TO postier_app;
+-- An event written by an entry point creates its webhook deliveries in the
+-- same transaction. Sending them, and recording the outcome, is not its job.
+GRANT SELECT, INSERT ON webhook_deliveries TO postier_app;
 GRANT SELECT, INSERT, UPDATE ON idempotency_keys TO postier_app;
 -- The API lists, adds and removes suppressions.
 GRANT SELECT, INSERT, UPDATE, DELETE ON suppressions TO postier_app;

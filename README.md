@@ -93,8 +93,9 @@ La configuration se fait par ressources Kubernetes, que l'opérateur traduit en 
 | `Project` | une application ou un environnement | crée le projet en base |
 | `SendingDomain` | un domaine d'expédition | génère la clé DKIM, liste les enregistrements DNS à publier, les vérifie, puis autorise l'envoi |
 | `ApiCredential` | une clé d'API et ses portées | génère la clé dans un Secret du même namespace, n'en garde que le hash |
+| `WebhookEndpoint` | une URL HTTPS et les types d'événements à lui envoyer | génère le secret de signature dans un Secret du même namespace s'il est absent, et enregistre l'endpoint. **Les webhooks ne sont pas encore envoyés** |
 
-[`deploy/examples/acme.yaml`](deploy/examples/acme.yaml) déclare les trois :
+[`deploy/examples/acme.yaml`](deploy/examples/acme.yaml) déclare les trois premières :
 
 ```bash
 kubectl apply -f deploy/examples/acme.yaml
@@ -112,6 +113,29 @@ L'opérateur interroge directement les serveurs autoritaires de la zone, sans pa
 - **Rotation d'une clé d'API** : supprimez son Secret, l'opérateur en émet une nouvelle et l'ancienne cesse de fonctionner.
 - **Révocation** : supprimez l'`ApiCredential`.
 - **Nouveau domaine** : il est pris en compte sans redémarrer KumoMTA, dans la minute (la durée de cache de la politique). Un envoi fait entre-temps n'est pas perdu : il attend dans l'outbox.
+
+Un `WebhookEndpoint` s'abonne aux événements d'un projet :
+
+```yaml
+apiVersion: postier.dev/v1alpha1
+kind: WebhookEndpoint
+metadata:
+  name: events
+  namespace: acme
+spec:
+  projectRef:
+    name: shop
+  url: https://hooks.acme.example/postier
+  eventTypes: [email.delivered, email.bounced, email.complained]
+```
+
+Son secret de signature est dans le Secret `events`, clé `signing-secret`, au format [Standard Webhooks](https://www.standardwebhooks.com). Pour fournir le vôtre, créez d'abord un Secret avec cette clé et donnez son nom dans `spec.secretName` : l'opérateur l'utilise sans le modifier. Supprimer la ressource arrête les envois et garde l'historique des livraisons.
+
+**Mise à jour du chart** : `helm upgrade` n'installe pas les nouvelles CRD. Appliquez-les avant, sinon l'opérateur redémarre en boucle :
+
+```bash
+kubectl apply -f deploy/helm/postier/crds
+```
 
 ### Envoyer un email réel
 
@@ -139,7 +163,7 @@ Sans `POSTIER_TEST_DATABASE_URL`, les tests d'intégration sont ignorés : `make
 ### Organisation
 
 ```text
-api/v1alpha1/        types des ressources Kubernetes (Project, SendingDomain, ApiCredential)
+api/v1alpha1/        types des ressources Kubernetes (Project, SendingDomain, ApiCredential, WebhookEndpoint)
 cmd/postier/         le binaire : api | dispatch | ingest | operator | migrate | wait-db | seed | dkim
 internal/domain/     types purs : statuts et transitions, identifiants, adresses, signatures
 internal/accept/     pipeline d'acceptation : auth, validation, idempotence, outbox
