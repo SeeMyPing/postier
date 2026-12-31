@@ -176,6 +176,22 @@ Non fait dans ce lot, à reprendre :
 - Le droit de l'opérateur sur les Secrets couvre tout le cluster : RBAC ne sait pas filtrer par étiquette.
 - En `hostNetwork` et en production, la vérification DNS réelle par l'opérateur n'a pas été exercée : le VPS de test a été rendu avant ce lot.
 
+## Signature des en-têtes de désinscription (31 décembre 2026)
+
+La désinscription en un clic exige que `List-Unsubscribe` et `List-Unsubscribe-Post` soient couverts par la signature DKIM (RFC 8058). Un client peut les poser par le champ `headers` de l'API ; la politique ne les signait pas. Elle les signe désormais, chacun **seulement s'il est présent**.
+
+Pourquoi cette condition, alors que les autres champs sont listés dans tous les cas : KumoMTA garde dans `h=` un champ absent du message, comme `Reply-To`, et l'ajouter ensuite casse la signature. C'est voulu pour `Reply-To`, pas ici : une liste de diffusion ajoute son propre `List-Unsubscribe` aux messages qu'elle relaie, et invaliderait un message qui n'en avait pas.
+
+Vérifié sur le banc par `make bench-dkim`. Le test envoie par l'API, relit le message livré dans Mailpit et valide sa signature avec `emersion/go-msgauth`, une implémentation indépendante de KumoMTA :
+
+| Message envoyé | Signature | En-têtes de désinscription dans `h=` | Contre-épreuve |
+| --- | --- | --- | --- |
+| Les deux en-têtes, URL repliée sur plusieurs lignes | valide | les deux | modifier l'un ou l'autre l'invalide |
+| `List-Unsubscribe` seul (`mailto:`) | valide | `List-Unsubscribe` | le modifier l'invalide ; un `List-Unsubscribe-Post` ajouté en route ne l'invalide pas, mais n'est pas couvert |
+| Aucun des deux | valide | aucun | en ajouter un en route ne l'invalide pas |
+
+Avec l'ancienne politique, le même test échoue sur les deux premiers messages. Il a besoin du banc, donc la CI ne le lance pas : à relancer quand la politique ou la version de KumoMTA change.
+
 ## Ce qui n'est pas dans la phase 0
 
 - Webhooks : v0.1. SMTP de soumission : plus tard, sans date. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
