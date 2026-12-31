@@ -127,3 +127,27 @@ type Tenant struct {
 	Name      string
 	CreatedAt time.Time
 }
+
+type WebhookDelivery struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EndpointID uuid.UUID
+	EventID    uuid.UUID
+	Status     string
+	Attempt    int32
+	NextAt     *time.Time
+	LastStatus *int32
+	CreatedAt  time.Time
+}
+
+type WebhookEndpoint struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	ProjectID  uuid.UUID
+	Name       string
+	Url        string
+	EventTypes []string
+	ExternalID string
+	CreatedAt  time.Time
+	DeletedAt  *time.Time
+}

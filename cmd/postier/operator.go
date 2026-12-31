@@ -110,8 +110,9 @@ func runOperator(ctx context.Context, args []string) error {
 		LeaderElectionID:        "postier-operator.postier.dev",
 		LeaderElectionNamespace: namespace,
 		// The operator may read Secrets cluster-wide, to write API keys
-		// next to their credentials. It only ever caches, and so only ever
-		// sees, the ones it labelled itself.
+		// next to their credentials. It only ever caches the ones it
+		// labelled itself; the only others it reads are those a
+		// WebhookEndpoint names, through APIReader.
 		Cache: cache.Options{
 			ByObject: map[client.Object]cache.ByObject{&corev1.Secret{}: {Label: managed}},
 		},
@@ -124,7 +125,8 @@ func runOperator(ctx context.Context, args []string) error {
 	}
 
 	cfg := &controller.Config{
-		Client: mgr.GetClient(), DB: pool, Signer: signer, DNS: resolver, SkipDNS: skipDNS,
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+		DB: pool, Signer: signer, DNS: resolver, SkipDNS: skipDNS,
 		Namespace: namespace, BaseConfigMap: baseConfigMap, DataConfigMap: dataConfigMap,
 		DKIMSecret: dkimSecret, DKIMKeyDir: dkimKeyDir, KumoPodLabels: podLabels,
 	}
@@ -135,6 +137,9 @@ func runOperator(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := (&controller.ApiCredentialReconciler{Config: cfg}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := (&controller.WebhookEndpointReconciler{Config: cfg}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	if err := mgr.Add(&controller.Renderer{Config: cfg, Interval: 30 * time.Second}); err != nil {

@@ -36,6 +36,7 @@ func addKnownTypes(s *runtime.Scheme) error {
 		&Project{}, &ProjectList{},
 		&SendingDomain{}, &SendingDomainList{},
 		&ApiCredential{}, &ApiCredentialList{},
+		&WebhookEndpoint{}, &WebhookEndpointList{},
 	)
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil

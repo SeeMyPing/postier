@@ -30,7 +30,7 @@ import (
 
 // Finalizer delays the deletion of a resource until its effects are undone
 // in the database: a deleted credential must stop working, a deleted domain
-// must stop sending.
+// must stop sending, a deleted webhook endpoint must stop receiving.
 const Finalizer = "postier.dev/cleanup"
 
 // Requeue intervals.
@@ -41,14 +41,21 @@ const (
 	recheckPending = 10 * time.Minute
 	// recheckReady: DNS of a verified domain. Records do get removed.
 	recheckReady = 6 * time.Hour
+	// recheckSecret: a Secret the operator did not create, and so does not
+	// watch.
+	recheckSecret = 10 * time.Minute
 )
 
 // Config is what every reconciler needs.
 type Config struct {
 	Client client.Client
-	DB     *store.SystemPool
-	Signer *domain.Signer
-	DNS    dnscheck.Resolver
+	// APIReader reads straight from the API server. Client only sees the
+	// Secrets the operator labelled; this one sees them all, and is only for
+	// a Secret that a resource names.
+	APIReader client.Reader
+	DB        *store.SystemPool
+	Signer    *domain.Signer
+	DNS       dnscheck.Resolver
 	// SkipDNS declares every domain verified without looking. For clusters
 	// with no real DNS (the kind quickstart), never for production.
 	SkipDNS bool

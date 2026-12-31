@@ -169,16 +169,40 @@ Choix de conception à connaître :
 
 Non fait dans ce lot, à reprendre :
 
-- `WebhookEndpoint` : sa CRD arrive avec le lot 3, qui définit ce qu'elle configure.
+- `WebhookEndpoint` : fait dans le lot 3, ci-dessous.
 - Mode `external-dns` (création des enregistrements par `DNSEndpoint`) et rotation des clés DKIM.
 - Webhook d'admission : l'unicité des domaines est tenue en base et signalée par une condition, pas refusée à la création.
 - Les clés DKIM sont dans un seul Secret, soit environ 500 domaines ; le plan en prévoit plusieurs.
 - Le droit de l'opérateur sur les Secrets couvre tout le cluster : RBAC ne sait pas filtrer par étiquette.
 - En `hostNetwork` et en production, la vérification DNS réelle par l'opérateur n'a pas été exercée : le VPS de test a été rendu avant ce lot.
 
+## v0.1, lot 3 : webhooks (en cours)
+
+Fait : la ressource `WebhookEndpoint`, sa copie en base par l'opérateur, et la table des livraisons. **Aucun webhook n'est encore envoyé** : rien ne crée ni ne livre de `webhook_deliveries`.
+
+Vérifié par des tests automatisés sur un vrai serveur d'API (envtest) et un vrai Postgres. Pas encore essayé sur kind.
+
+Choix de conception à connaître :
+
+- **Un endpoint appartient à un projet** (`projectRef`), comme les domaines et les clés. Le document d'architecture ne le précisait pas.
+- **L'URL est en HTTPS, sans identifiants ni fragment**, ce que le serveur d'API vérifie lui-même. Il ne refuse pas une adresse interne : un nom peut changer d'adresse après coup, donc le contrôle se fera à la connexion.
+- **Un Secret de signature déjà présent est utilisé tel quel** ; l'opérateur n'en crée un que s'il est absent. C'est la différence avec une clé d'API : ce secret n'ouvre rien dans Postier, l'adopter ne donne donc aucun droit. L'opérateur ne modifie jamais un Secret existant. Pour lire celui que la ressource nomme, il interroge directement le serveur d'API : son cache ne contient que les Secrets qu'il a étiquetés. Sans surveillance possible, il relit un tel Secret toutes les 10 minutes.
+- **Le secret est au format Standard Webhooks** : `whsec_` suivi de 24 à 64 octets en base64. Un Secret qui ne le respecte pas donne `Ready=False / SecretInvalid`.
+- **Un endpoint supprimé garde sa ligne en base**, marquée retirée, et ses livraisons passées. Celles qui attendaient passent au statut `canceled`. Une transaction ouverte au même moment peut encore en ajouter une : le rôle qui enverra devra donc vérifier aussi que l'endpoint n'est pas retiré.
+- **`postier_app` lit les endpoints et ajoute des livraisons**, sans pouvoir modifier ni les uns ni les autres : l'API écrit des événements, qui devront créer leurs livraisons dans la même transaction.
+
+Écarts avec le document d'architecture :
+
+| Sujet | Document | Implémenté | Raison |
+| --- | --- | --- | --- |
+| Types d'événements | Dix types | `email.rejected` et `email.canceled` en plus | Ces deux événements existent et closent un message. Sans eux, un client attendrait indéfiniment la fin de certains envois. |
+| `webhook_deliveries` | Six colonnes | `tenant_id`, `status` et `created_at` en plus | Chaque table porte son tenant. Le statut distingue une livraison faite, morte (`dead`) ou annulée, ce que `next_at` et `last_status` ne disent pas. |
+
+À décider avant d'envoyer le premier webhook : **comment le rôle `postier webhooks` obtient le secret de signature.** Il lui faut la valeur, pas un hash, et les documents ne le disent pas : ils placent ces secrets dans des Secrets Kubernetes, mais aucun rôle hors opérateur ne parle à l'API Kubernetes. Le secret n'est donc pas copié en base pour l'instant. Deux voies : un Secret agrégé monté dans les pods, comme pour les clés DKIM, ou une colonne en base, chiffrée ou non.
+
 ## Ce qui n'est pas dans la phase 0
 
-- Webhooks : v0.1. SMTP de soumission : plus tard, sans date. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
+- Envoi des webhooks : v0.1. SMTP de soumission : plus tard, sans date. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
 - Métriques Prometheus et traces OpenTelemetry. L'identifiant de trace voyage déjà de l'API jusqu'aux records, il n'est pas encore relié à des spans.
 - Stockage des corps sur S3 (décision D3) : seul Postgres est implémenté.
 - `NetworkPolicy` dans le chart.
