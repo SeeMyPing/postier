@@ -178,7 +178,7 @@ Non fait dans ce lot, à reprendre :
 
 ## Ce qui n'est pas dans la phase 0
 
-- Webhooks et SMTP de soumission : v0.1. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
+- Webhooks : v0.1. SMTP de soumission : plus tard, sans date. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
 - Métriques Prometheus et traces OpenTelemetry. L'identifiant de trace voyage déjà de l'API jusqu'aux records, il n'est pas encore relié à des spans.
 - Stockage des corps sur S3 (décision D3) : seul Postgres est implémenté.
 - `NetworkPolicy` dans le chart.

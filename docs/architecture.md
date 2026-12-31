@@ -20,6 +20,7 @@ Nov 13, 2026 · @Nawer
 
 - Pas de campagnes, newsletters ni gestion de listes de contacts (listmonk et Keila le font).
 - Pas de boîtes mail, IMAP ou réception généraliste : l'entrant se limite aux bounces et aux feedback loops.
+- Pas d'interface web dans ce dépôt : Postier est une API. Une interface sera un projet séparé, cliente de l'API publique (décision D6).
 - Pas d'éditeur visuel de templates en v1 : templates en code (MJML ou HTML + variables).
 - Pas de dépendance à un fournisseur d'envoi (SES, Mailgun). Un relais upstream optionnel pourra venir plus tard.
 
@@ -354,6 +355,8 @@ HTTP/1.1 202 Accepted
 
 ### SMTP
 
+> Prévu, sans date : la soumission SMTP n'est pas une priorité (décision D7). Tout ce qui concerne `postier smtp` dans ce document est à lire ainsi.
+
 - Ports 587 (STARTTLS obligatoire avant AUTH) et 465 (TLS implicite). AUTH PLAIN et LOGIN. Identifiant = ID de la credential, mot de passe = secret.
 - En-têtes de contrôle retirés avant envoi : `X-Postier-Tags`, `X-Postier-Metadata` (JSON), `X-Postier-Idempotency-Key`, `X-Postier-Send-At`.
 - Le `250` final n'est renvoyé qu'après commit et contient l'identifiant du batch (`250 2.0.0 Ok: queued as 0193a1c2-…`).
@@ -563,7 +566,6 @@ Postier est entièrement en Go : c'est la langue de l'écosystème Kubernetes (c
 | Migrations | `goose` ou Atlas | expand/contract, lancées par Job |
 | Templates | `html/template` + compilation MJML à l'enregistrement | rendu rapide à l'envoi |
 | MTA | KumoMTA + `tsa-daemon` + `kumo-proxy` | moteur éprouvé, Apache-2.0 |
-| Console (v0.5+) | SvelteKit, statique, servie par `api` | lecture des logs et recherche, sans backend séparé |
 
 ### Structure du repo
 
@@ -611,20 +613,13 @@ Le chart n'installe que l'opérateur et les CRD. Le `PostierCluster` déclenche 
 
 ### Licence
 
-Deux options cohérentes :
+Postier est sous **AGPL-3.0 seule**, sans licence commerciale en parallèle (décision D5). C'est le choix de Postal, Hyvor Relay, useSend et Plunk.
 
-- **Apache-2.0** : la norme de l'écosystème Kubernetes, adoption maximale en entreprise, compatible avec KumoMTA. Mais rien n'empêche un tiers d'en faire une offre hébergée.
-- **AGPL-3.0** : le choix de Postal, Hyvor Relay, useSend et Plunk. Protège une éventuelle offre hébergée ou commerciale, mais freine certaines entreprises.
-
-Recommandation : Apache-2.0 est écarté. Choix retenu : AGPL-3.0, avec une licence commerciale en parallèle (double licence), puisqu'une offre payante est envisagée.
-
-Ce choix entraîne cinq règles à poser dès le premier commit :
-
-- **CLA pour les contributeurs externes** : la double licence suppose de détenir les droits sur tout le code. Un simple DCO ne suffit pas pour relicencier une contribution en commercial. Mise en place via un bot CLA sur les pull requests.
+- **Contributions sous la même licence**, sans CLA ni signature.
 - **SDK et exemples sous licence permissive** (Apache-2.0 ou MIT) : un SDK sous AGPL intégré dans l'application d'un client poserait problème à beaucoup d'entreprises. Seul le serveur est sous AGPL.
 - **KumoMTA reste compatible** : sous Apache-2.0, combinable avec du code AGPL-3.0, et de toute façon déployé comme image séparée.
-- **Ce que l'AGPL impose** : qui modifie Postier et l'expose en réseau doit publier ses modifications. Un usage interne sans modification n'impose rien. Pour les entreprises dont la politique interne exclut l'AGPL, la licence commerciale répond.
-- **Nom et marque** : déposer le nom définitif (INPI ou EUIPO) avant toute offre hébergée. C'est la marque qui protège l'offre, pas la licence. En-têtes SPDX `AGPL-3.0-only` dans chaque fichier du serveur.
+- **Ce que l'AGPL impose** : qui modifie Postier et l'expose en réseau doit publier ses modifications. Un usage interne sans modification n'impose rien.
+- En-têtes SPDX `AGPL-3.0-only` dans chaque fichier du serveur.
 
 ## Feuille de route et risques
 
@@ -637,9 +632,9 @@ title: Le MVP (v0.1) suffit pour un premier utilisateur réel
 flowchart LR
   p0["<b>Phase 0 · PoC</b><br/>1 tenant, 1 IP<br/>API REST + outbox<br/>KumoMTA hostNetwork<br/>ingest + statuts<br/>chart Helm minimal<br/>quickstart kind"]
   g1{"DKIM pass Gmail, Outlook<br/>statuts exacts"}
-  p1["<b>v0.1 · MVP</b><br/>SMTP submission<br/>CRD et opérateur<br/>vérification DNS, DKIM<br/>suppressions<br/>webhooks signés<br/>métriques + alertes"]:::mvp
+  p1["<b>v0.1 · MVP</b><br/>CRD et opérateur<br/>vérification DNS, DKIM<br/>suppressions<br/>webhooks signés<br/>métriques + alertes"]:::mvp
   g2{"e2e verts<br/>1er utilisateur externe"}
-  p2["<b>v0.5 · Multi-tenant</b><br/>RLS + namespaces<br/>egress kumo-proxy<br/>chauffe des IP<br/>throttles partagés<br/>tracking opt-in<br/>console en lecture"]
+  p2["<b>v0.5 · Multi-tenant</b><br/>RLS + namespaces<br/>egress kumo-proxy<br/>chauffe des IP<br/>throttles partagés<br/>tracking opt-in"]
   g3{"test de reprise réussi<br/>charge mesurée (k6)"}
   p3["<b>v1.0 · Stable</b><br/>API v1 figée<br/>compat Resend<br/>templates MJML<br/>envois programmés<br/>audit de sécurité<br/>doc et SDK"]
 
