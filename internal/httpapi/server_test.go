@@ -5,12 +5,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -114,6 +116,57 @@ func TestSendEmail(t *testing.T) {
 	// The trace id of the response is the one that follows the message.
 	if id := rec.Header().Get("X-Trace-Id"); len(id) != 32 || id != sender.opts.TraceID {
 		t.Errorf("X-Trace-Id %q, passed on %q", id, sender.opts.TraceID)
+	}
+}
+
+func TestSendEmailAttachments(t *testing.T) {
+	sender := &fakeSender{}
+	h := newTestServer(sender, fakeAuth{})
+	body := func(attachments string) string {
+		return `{"from":"a@acme.test","to":["b@example.org"],"subject":"s","html":"<p>h</p>","attachments":` + attachments + `}`
+	}
+
+	rec := post(h, body(`[
+		{"filename":"Reçu.pdf","content_type":"application/pdf","content":"AAH/"},
+		{"filename":"logo.png","content_type":"image/png","content":"eA==","content_id":"logo"}]`), nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	want := []accept.Attachment{
+		{Filename: "Reçu.pdf", ContentType: "application/pdf", Content: []byte{0, 1, 0xff}},
+		{Filename: "logo.png", ContentType: "image/png", ContentID: "logo", Content: []byte("x")},
+	}
+	if !reflect.DeepEqual(sender.req.Attachments, want) {
+		t.Errorf("attachments passed on = %+v", sender.req.Attachments)
+	}
+
+	sender.calls = 0
+	for name, content := range map[string]string{
+		"not base64": "%PDF-1.7", "no padding": "eA", "URL alphabet": "__--", "data URI": "data:image/png;base64,eA==",
+	} {
+		rec := post(h, body(`[{"filename":"a","content_type":"image/png","content":"eA=="},
+			{"filename":"b","content_type":"image/png","content":"`+content+`"}]`), nil)
+		p := problemOf(t, rec)
+		if rec.Code != http.StatusUnprocessableEntity || p.Field == nil || *p.Field != "attachments[1].content" {
+			t.Errorf("%s: status %d, %+v", name, rec.Code, p)
+		}
+	}
+	if rec := post(h, body(`[{"filename":"a","content_type":"image/png","content":"eA==","url":"http://10.0.0.1/"}]`), nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown attachment field: status %d", rec.Code)
+	}
+
+	// The largest attachments allowed fit in a request, with room to spare.
+	// Far above, the request is cut short.
+	largest := accept.DefaultLimits().MaxAttachmentBytes
+	for size, status := range map[int]int{largest: http.StatusAccepted, 2 * largest: http.StatusRequestEntityTooLarge} {
+		content := base64.StdEncoding.EncodeToString(make([]byte, size))
+		rec := post(h, body(`[{"filename":"a","content_type":"image/png","content":"`+content+`"}]`), nil)
+		if rec.Code != status {
+			t.Errorf("%d bytes: status %d, want %d", size, rec.Code, status)
+		}
+	}
+	if sender.calls != 1 {
+		t.Errorf("%d sends, want 1", sender.calls)
 	}
 }
 

@@ -24,13 +24,19 @@ FROM messages
 WHERE id = $1 AND created_at = $2 AND project_id = $3;
 
 -- name: GetMessageForDispatch :one
+-- A body above max_inline_bytes is not returned, only its size: dispatch
+-- decides when it can afford to load it, with GetContentMime.
 SELECT m.id, m.tenant_id, m.project_id, m.status, m.rcpt_addr, m.rcpt_hash, m.trace_id, m.created_at,
        d.domain AS sending_domain, d.return_path_domain, d.verified_at AS domain_verified_at,
-       c.encoding AS content_encoding, c.mime AS content_mime
+       c.id AS content_id, c.encoding AS content_encoding, c.size_bytes AS content_size,
+       (CASE WHEN c.size_bytes <= sqlc.arg(max_inline_bytes)::int THEN c.mime END)::bytea AS content_mime
 FROM messages m
 JOIN sending_domains d ON d.id = m.sending_domain_id
 LEFT JOIN message_contents c ON c.id = m.content_id
-WHERE m.id = $1 AND m.created_at = $2;
+WHERE m.id = sqlc.arg(id) AND m.created_at = sqlc.arg(created_at);
+
+-- name: GetContentMime :one
+SELECT mime FROM message_contents WHERE id = $1;
 
 -- name: TransitionMessage :execrows
 -- The precedence rule, atomically: the status only changes if the current one

@@ -29,8 +29,9 @@ import (
 	"github.com/SeeMyPing/postier/internal/store/sqlcgen"
 )
 
-// maxBatchBytes bounds a log hook request. A record is about 1.5 kB, 20 kB
-// for a complaint that quotes the original message.
+// maxBatchBytes bounds a log hook request. A record is about 1.5 kB. A
+// complaint quotes the original message, of which the policy only sends the
+// headers, 64 KiB at most: a batch of 100 stays far below.
 const maxBatchBytes = 64 << 20
 
 // maxClockSkew is how far an event may be from what the clocks allow: before
@@ -111,6 +112,14 @@ func (s *Service) handleRecords(w http.ResponseWriter, r *http.Request) {
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBatchBytes))
 	if err != nil {
+		// KumoMTA keeps the records and tries again. A batch over the limit
+		// may never get through: this line is the only trace of it here.
+		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+			s.log.ErrorContext(r.Context(), "batch refused: too large", "limit_bytes", tooLarge.Limit, "bytes", r.ContentLength)
+			http.Error(w, "batch too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		s.log.WarnContext(r.Context(), "batch refused: unreadable body", "err", err)
 		http.Error(w, "unreadable body", http.StatusBadRequest)
 		return
 	}

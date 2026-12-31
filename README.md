@@ -41,6 +41,25 @@ curl -X POST http://localhost:8080/v1/emails -H "Authorization: Bearer pst_test_
 
 Le message apparaît dans Mailpit, sur <http://localhost:8025>. La réponse donne un identifiant par destinataire, à suivre avec `GET /v1/emails/{id}` et `GET /v1/emails/{id}/events`. La spec OpenAPI est servie sur <http://localhost:8080/openapi.yaml>.
 
+### Joindre un fichier
+
+`attachments` prend un nom, un type et un contenu en base64. Avec un `content_id`, le fichier devient une image intégrée, que le HTML affiche par `<img src="cid:…">` :
+
+```json
+{
+  "from": "Acme <no-reply@acme.test>",
+  "to": ["vous@example.org"],
+  "subject": "Votre facture",
+  "html": "<p><img src=\"cid:logo\"> Votre facture est jointe.</p>",
+  "attachments": [
+    { "filename": "Facture décembre.pdf", "content_type": "application/pdf", "content": "JVBERi0xLjcK" },
+    { "filename": "logo.png", "content_type": "image/png", "content": "iVBORw0KGgo=", "content_id": "logo" }
+  ]
+}
+```
+
+20 fichiers et 15 Mio au plus par envoi, avant base64. `make bench-attachments` vérifie sur le banc que les fichiers arrivent intacts.
+
 ### Simuler des échecs
 
 `smtpsink` décide de sa réponse d'après la partie locale du destinataire :
@@ -132,6 +151,7 @@ make test-integration  # idem, plus les tests sur un vrai Postgres
 make lint              # golangci-lint
 make generate          # sqlc, OpenAPI, copie de la politique dans le chart
 make milestone         # 10 000 messages pendant qu'ingest et dispatch sont tués
+make bench-attachments # fichiers envoyés sur le banc, comparés à ce qui est reçu
 ```
 
 Sans `POSTIER_TEST_DATABASE_URL`, les tests d'intégration sont ignorés : `make test` ne couvre donc ni l'idempotence concurrente, ni les droits des rôles Postgres, ni le rejeu de la session réelle en base.
@@ -156,7 +176,7 @@ internal/dnscheck/   vérification DNS : serveurs autoritaires, DKIM, SPF, DMARC
 kumo/policy/         politique Lua de KumoMTA, fixe
 db/                  migrations et requêtes SQL
 deploy/              chart Helm, banc compose
-test/                smtpsink, test du jalon, capture des records de référence
+test/                smtpsink, test du jalon, test des pièces jointes, capture des records de référence
 ```
 
 Le format des log records de KumoMTA est testé sur des records réels, capturés sur la version épinglée (`internal/kumo/testdata`). À chaque montée de version : relancer la capture avec `postier ingest --capture-dir`, puis `make capture DIR=…`, et relire le diff.

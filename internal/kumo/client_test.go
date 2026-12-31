@@ -81,6 +81,29 @@ func TestInjectSendsWhatThePolicyExpects(t *testing.T) {
 	}
 }
 
+// The request_body_limit of kumo/policy/init.lua is twice the size of the
+// largest message, and a bit: no content may take more than that.
+func TestInjectRequestSizeIsBounded(t *testing.T) {
+	var size int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		size = len(raw)
+		_, _ = io.WriteString(w, injectOK)
+	}))
+	defer srv.Close()
+	const n = 10000
+	for _, worst := range []string{"<", ">", "&", "\"", "\\", "\r\n"} {
+		in := testInjection()
+		in.Content = []byte(strings.Repeat(worst, n))
+		if err := NewClient(srv.URL, "postier", "secret", 1).Inject(context.Background(), in); err != nil {
+			t.Fatal(err)
+		}
+		if limit := 2*len(in.Content) + 1000; size > limit {
+			t.Errorf("%q: a content of %d bytes takes %d in the request", worst, len(in.Content), size)
+		}
+	}
+}
+
 func TestInjectClassifiesFailures(t *testing.T) {
 	cases := []struct {
 		name     string

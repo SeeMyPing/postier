@@ -7,9 +7,11 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,9 +31,10 @@ import (
 	"github.com/SeeMyPing/postier/openapi"
 )
 
-// maxRequestBytes bounds a request body: the body limit of a message, plus
-// room for JSON escaping and the other fields.
-const maxRequestBytes = 16 << 20
+// maxRequestBytes bounds a request body: the body limit of a message (10 MiB)
+// and its attachments (15 MiB, 20 in base64), plus room for JSON escaping and
+// the other fields.
+const maxRequestBytes = 40 << 20
 
 // Sender accepts messages. Implemented by accept.Service.
 type Sender interface {
@@ -194,6 +197,26 @@ func (s *Server) decodeBody(w http.ResponseWriter, r *http.Request, v any) bool 
 
 // --- handlers ----------------------------------------------------------------
 
+// decodeAttachments decodes the base64 of the attachments. It is not left to
+// encoding/json, whose error would not say which file is at fault.
+func decodeAttachments(in []gen.Attachment) ([]accept.Attachment, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make([]accept.Attachment, len(in))
+	for i, a := range in {
+		content, err := base64.StdEncoding.DecodeString(a.Content)
+		if err != nil {
+			return nil, domain.FieldErrorf(fmt.Sprintf("attachments[%d].content", i),
+				"must be standard base64, with padding and without a data: prefix")
+		}
+		out[i] = accept.Attachment{
+			Filename: a.Filename, ContentType: a.ContentType, ContentID: deref(a.ContentId), Content: content,
+		}
+	}
+	return out, nil
+}
+
 // SendEmail implements POST /v1/emails.
 func (s *Server) SendEmail(w http.ResponseWriter, r *http.Request, params gen.SendEmailParams) {
 	p, err := s.authenticate(r)
@@ -207,6 +230,12 @@ func (s *Server) SendEmail(w http.ResponseWriter, r *http.Request, params gen.Se
 		return
 	}
 
+	attachments, err := decodeAttachments(deref(body.Attachments))
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+
 	result, replayed, err := s.sender.Send(r.Context(), p, accept.Request{
 		From:     body.From,
 		To:       body.To,
@@ -217,6 +246,8 @@ func (s *Server) SendEmail(w http.ResponseWriter, r *http.Request, params gen.Se
 		Headers:  deref(body.Headers),
 		Tags:     deref(body.Tags),
 		Metadata: deref(body.Metadata),
+
+		Attachments: attachments,
 	}, accept.Options{
 		Source:         accept.SourceAPI,
 		IdempotencyKey: deref(params.IdempotencyKey),

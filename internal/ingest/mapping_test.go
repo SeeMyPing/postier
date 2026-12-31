@@ -4,6 +4,7 @@
 package ingest
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -357,6 +358,48 @@ func TestEndpointRefusesGarbage(t *testing.T) {
 	svc.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+// A batch over the limit is refused as a whole. KumoMTA keeps the records, so
+// nothing is lost, but an operator must be able to see why nothing moves.
+func TestEndpointLogsAnOversizedBatch(t *testing.T) {
+	svc := testService(t, benchSigner(t))
+	var logs strings.Builder
+	svc.log = slog.New(slog.NewTextHandler(&logs, nil))
+	req := httptest.NewRequest(http.MethodPost, "/v1/kumo/records",
+		strings.NewReader(strings.Repeat(" ", maxBatchBytes+1)))
+	req.Header.Set("Authorization", "Bearer a-long-enough-test-token")
+	rec := httptest.NewRecorder()
+	svc.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status %d", rec.Code)
+	}
+	if !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "batch refused: too large") {
+		t.Errorf("not logged: %q", logs.String())
+	}
+}
+
+// The policy only sends the headers of the message a complaint quotes: they
+// must be enough to find it, even without the return path.
+func TestFeedbackQuotingOnlyHeaders(t *testing.T) {
+	rec := loadRecord(t, kumo.TypeFeedback)
+	want, err := resolveMessageID(&rec, benchSigner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, found := strings.Cut(rec.FeedbackReport.OriginalMessageText(), "\n\n")
+	if !found {
+		t.Fatal("the reference record quotes no body")
+	}
+	raw, err := json.Marshal(head + "\n\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.FeedbackReport.OriginalMessage = raw
+	rec.FeedbackReport.OriginalMailFrom = ""
+	if got, err := resolveMessageID(&rec, benchSigner(t)); err != nil || got != want {
+		t.Errorf("got %s, %v, want %s", got, err, want)
 	}
 }
 

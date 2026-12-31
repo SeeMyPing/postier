@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,22 @@ type Injector interface {
 // second on a healthy system.
 const DefaultGuardDelay = 15 * time.Second
 
+const (
+	// largeMessageBytes is the size above which a message needs a slot to be
+	// injected. Nearly every message without an attachment is below.
+	largeMessageBytes = 1 << 20
+	// largeMessageSlots is how many large messages a replica holds in memory
+	// at once. One is there in several copies on its way to KumoMTA
+	// (compressed, decoded, as JSON): without a bound, a single send of a
+	// 15 MiB file to 50 recipients got dispatch killed for lack of memory on
+	// the test bench.
+	largeMessageSlots = 4
+	// largeMessageWait is when a large message that found no slot tries
+	// again. Its job goes back to the queue meanwhile, so that small messages
+	// are not held up.
+	largeMessageWait = time.Second
+)
+
 // InjectWorker injects one message per job.
 //
 // Delivery is at least once. KumoMTA has no idempotent injection, so a crash
@@ -50,6 +67,8 @@ type InjectWorker struct {
 	Log        *slog.Logger
 	GuardDelay time.Duration
 	Now        func() time.Time
+
+	large atomic.Int32 // slots taken by large messages
 }
 
 func (w *InjectWorker) now() time.Time {
@@ -69,7 +88,9 @@ func (w *InjectWorker) Work(ctx context.Context, job *river.Job[queue.InjectArgs
 		return river.JobCancel(fmt.Errorf("message id %s: %w", id, err))
 	}
 	q := w.Pool.Q()
-	msg, err := q.GetMessageForDispatch(ctx, sqlcgen.GetMessageForDispatchParams{ID: id, CreatedAt: createdAt})
+	msg, err := q.GetMessageForDispatch(ctx, sqlcgen.GetMessageForDispatchParams{
+		ID: id, CreatedAt: createdAt, MaxInlineBytes: largeMessageBytes,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return river.JobCancel(fmt.Errorf("message %s does not exist", id))
 	}
@@ -105,7 +126,7 @@ func (w *InjectWorker) Work(ctx context.Context, job *river.Job[queue.InjectArgs
 		return w.close(ctx, id, createdAt, msg.TenantID, domain.EventSuppressed,
 			"recipient is suppressed: "+string(reason), log)
 	}
-	if msg.ContentMime == nil || msg.ContentEncoding == nil {
+	if msg.ContentID == nil || msg.ContentEncoding == nil || msg.ContentSize == nil {
 		return w.reject(ctx, id, createdAt, msg.TenantID, "message body is no longer available", log)
 	}
 
@@ -130,7 +151,18 @@ func (w *InjectWorker) Work(ctx context.Context, job *river.Job[queue.InjectArgs
 		}
 	}
 
-	mime, err := store.DecodeContent(*msg.ContentEncoding, msg.ContentMime)
+	stored := msg.ContentMime
+	if *msg.ContentSize > largeMessageBytes {
+		if w.large.Add(1) > largeMessageSlots {
+			w.large.Add(-1)
+			return river.JobSnooze(largeMessageWait)
+		}
+		defer w.large.Add(-1)
+		if stored, err = q.GetContentMime(ctx, *msg.ContentID); err != nil {
+			return err
+		}
+	}
+	mime, err := store.DecodeContent(*msg.ContentEncoding, stored)
 	if err != nil {
 		return w.reject(ctx, id, createdAt, msg.TenantID, "message body is unreadable", log)
 	}

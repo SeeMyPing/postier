@@ -99,6 +99,12 @@ func (s *Service) Send(ctx context.Context, p Principal, req Request, opts Optio
 		}
 		return Result{}, false, fmt.Errorf("render: %w", err)
 	}
+	// Checked now, while the client can still be told: past this point the
+	// MTA, or the recipient's server, would be the one to refuse.
+	if len(mime) > s.limits.MaxMessageBytes {
+		return Result{}, false, domain.Errorf(domain.CodePayloadTooLarge,
+			"the message is %d bytes once encoded, the limit is %d", len(mime), s.limits.MaxMessageBytes)
+	}
 	// Compressed outside the transaction: it is CPU work, and the
 	// transaction holds a connection.
 	content := store.EncodeContent(mime)
@@ -157,7 +163,7 @@ func (s *Service) Send(ctx context.Context, p Principal, req Request, opts Optio
 			if err := q.InsertContent(ctx, sqlcgen.InsertContentParams{
 				ID: contentID, TenantID: p.TenantID, CreatedAt: now,
 				Encoding: content.Encoding, Mime: content.Data, Sha256: content.SHA256,
-				SizeBytes: int32(content.Size), //nolint:gosec // bounded by MaxBodyBytes
+				SizeBytes: int32(content.Size), //nolint:gosec // bounded by MaxMessageBytes
 			}); err != nil {
 				return err
 			}
@@ -176,7 +182,7 @@ func (s *Service) Send(ctx context.Context, p Principal, req Request, opts Optio
 				return err
 			}
 			hash := rcpt.Hash()
-			size := int32(content.Size) //nolint:gosec // bounded by MaxBodyBytes
+			size := int32(content.Size) //nolint:gosec // bounded by MaxMessageBytes
 			reason, isSuppressed := suppressed[rcpt.String()]
 			status, msgContent := domain.StatusAccepted, contentRef
 			if isSuppressed {

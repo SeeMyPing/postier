@@ -29,6 +29,17 @@ type Request struct {
 	Headers  map[string]string `json:"headers,omitempty"`
 	Tags     []string          `json:"tags,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// Last and omitted when empty: a request without attachments keeps the
+	// hash it had before they existed.
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// Attachment is a file, or an inline image when it has a ContentID.
+type Attachment struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	ContentID   string `json:"content_id,omitempty"`
+	Content     []byte `json:"content"`
 }
 
 // Limits bound a request. They are fixed in phase 0 and become per-tenant
@@ -39,16 +50,26 @@ type Limits struct {
 	MaxTags          int
 	MaxMetadataKeys  int
 	MaxCustomHeaders int
+	MaxAttachments   int
+	// MaxAttachmentBytes is the total of a request, before base64.
+	MaxAttachmentBytes int
+	// MaxMessageBytes is the size of the message as it is sent: encoded
+	// bodies and attachments, and headers. KumoMTA's request_body_limit
+	// (kumo/policy/init.lua) must stay above twice this value.
+	MaxMessageBytes int
 }
 
 // DefaultLimits are the limits of docs/architecture.md.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxRecipients:    50,
-		MaxBodyBytes:     10 << 20,
-		MaxTags:          10,
-		MaxMetadataKeys:  20,
-		MaxCustomHeaders: 20,
+		MaxRecipients:      50,
+		MaxBodyBytes:       10 << 20,
+		MaxTags:            10,
+		MaxMetadataKeys:    20,
+		MaxCustomHeaders:   20,
+		MaxAttachments:     20,
+		MaxAttachmentBytes: 15 << 20,
+		MaxMessageBytes:    25 << 20,
 	}
 }
 
@@ -149,6 +170,10 @@ func (l Limits) validate(req Request) (validated, error) {
 	}
 	v.content.Headers = req.Headers
 
+	if v.content.Attachments, err = l.validateAttachments(req); err != nil {
+		return v, err
+	}
+
 	if len(req.Tags) > l.MaxTags {
 		return v, domain.FieldErrorf("tags", "at most %d tags", l.MaxTags)
 	}
@@ -173,6 +198,52 @@ func (l Limits) validate(req Request) (validated, error) {
 		v.metadata[k] = val
 	}
 	return v, nil
+}
+
+func (l Limits) validateAttachments(req Request) ([]render.Attachment, error) {
+	if len(req.Attachments) > l.MaxAttachments {
+		return nil, domain.FieldErrorf("attachments", "at most %d attachments per request, got %d",
+			l.MaxAttachments, len(req.Attachments))
+	}
+	total := 0
+	for _, a := range req.Attachments {
+		total += len(a.Content)
+	}
+	if total > l.MaxAttachmentBytes {
+		return nil, &domain.Error{
+			Code: domain.CodePayloadTooLarge, Field: "attachments",
+			Detail: fmt.Sprintf("attachments of %d bytes in total exceed the limit of %d", total, l.MaxAttachmentBytes),
+		}
+	}
+
+	out := make([]render.Attachment, 0, len(req.Attachments))
+	contentIDs := make(map[string]bool, len(req.Attachments))
+	for i, a := range req.Attachments {
+		field := func(name string) string { return fmt.Sprintf("attachments[%d].%s", i, name) }
+		if err := render.CheckFilename(a.Filename); err != nil {
+			return nil, domain.FieldErrorf(field("filename"), "%v", err)
+		}
+		if err := render.CheckContentType(a.ContentType); err != nil {
+			return nil, domain.FieldErrorf(field("content_type"), "%v", err)
+		}
+		if len(a.Content) == 0 {
+			return nil, domain.FieldErrorf(field("content"), "the file is empty or missing")
+		}
+		if a.ContentID != "" {
+			if err := render.CheckContentID(a.ContentID); err != nil {
+				return nil, domain.FieldErrorf(field("content_id"), "%v", err)
+			}
+			if req.HTML == "" {
+				return nil, domain.FieldErrorf(field("content_id"), "an inline image needs an html body to appear in")
+			}
+			if contentIDs[a.ContentID] {
+				return nil, domain.FieldErrorf(field("content_id"), "used by another attachment of the request")
+			}
+			contentIDs[a.ContentID] = true
+		}
+		out = append(out, render.Attachment(a))
+	}
+	return out, nil
 }
 
 func validateIdempotencyKey(key string) error {

@@ -344,6 +344,31 @@ HTTP/1.1 202 Accepted
 }
 ```
 
+### Pièces jointes et images intégrées
+
+`attachments` porte les fichiers, dans la requête elle-même :
+
+```json
+"html": "<p><img src=\"cid:logo\"> Votre facture est jointe.</p>",
+"attachments": [
+  { "filename": "Facture décembre.pdf", "content_type": "application/pdf", "content": "JVBERi0xLjcK…" },
+  { "filename": "logo.png", "content_type": "image/png", "content": "iVBORw0KGgo…", "content_id": "logo" }
+]
+```
+
+- **`content`** est en base64 standard, avec remplissage. Pas d'URL à télécharger : ce serait une porte ouverte aux requêtes vers le réseau interne (SSRF), et un `202` donné avant d'avoir le fichier.
+- **`content_id`** fait du fichier une image intégrée, que le HTML affiche par `cid:`. Il est unique dans la requête et demande un corps `html`.
+- **`filename`** accepte toutes les écritures, sur 255 octets en UTF-8. Les caractères de contrôle, donc les retours à la ligne, sont refusés : un nom de fichier ne peut pas ajouter d'en-tête. Même règle pour `content_type`, qui est relu puis réécrit, jamais recopié.
+- **`multipart/*` et `message/*` sont refusés** : la RFC 2045 leur interdit le base64, seul encodage que Postier utilise pour un fichier.
+
+| Limite | Valeur | Au-delà |
+| --- | --- | --- |
+| Nombre de fichiers | 20 | `422`, champ `attachments` |
+| Taille totale des fichiers, avant base64 | 15 Mio | `413`, champ `attachments` |
+| Taille du message envoyé, une fois encodé | 25 Mio | `413` |
+
+Le plafond de 25 Mio est celui de la soumission SMTP, plus bas : les deux entrées mènent au même pipeline. 15 Mio de fichiers en font 20,5 une fois encodés, ce qui laisse de la place au corps. Ces valeurs sont fixes pour l'instant et deviendront réglables avec la CRD `Tenant`.
+
 ### Règles transverses
 
 - **Authentification** : `Bearer pst_<env>_<préfixe>_<secret>`. Le préfixe sert à la recherche en base. Le secret de 32 octets aléatoires est comparé à son hash SHA-256 (suffisant pour une clé à forte entropie). Portées : `send`, `read`, `suppressions`, `admin`.

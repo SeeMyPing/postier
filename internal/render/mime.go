@@ -8,13 +8,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"net/textproto"
+	nettextproto "net/textproto"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-message/mail"
+	"github.com/emersion/go-message/textproto"
 
 	"github.com/SeeMyPing/postier/internal/domain"
 )
@@ -28,7 +28,9 @@ type Message struct {
 	Text    string
 	HTML    string
 	Headers map[string]string
-	Date    time.Time
+	// Attachments are the files and the inline images, in display order.
+	Attachments []Attachment
+	Date        time.Time
 }
 
 // ErrHeaderNotAllowed is returned for a custom header Postier owns or that
@@ -47,7 +49,7 @@ var reservedHeaders = map[string]bool{
 
 // CheckHeader validates a custom header.
 func CheckHeader(name, value string) error {
-	canon := textproto.CanonicalMIMEHeaderKey(name)
+	canon := nettextproto.CanonicalMIMEHeaderKey(name)
 	if name == "" || len(name) > 64 {
 		return fmt.Errorf("%w: %q: invalid name", ErrHeaderNotAllowed, name)
 	}
@@ -73,8 +75,8 @@ func CheckHeader(name, value string) error {
 // the recipients of a send share a single stored body.
 //
 // The output is pure ASCII with CRLF line endings: headers are RFC 2047
-// encoded and bodies quoted-printable, so the message survives any relay and
-// the JSON transport of the injection API.
+// encoded, bodies quoted-printable and attachments base64, so the message
+// survives any relay and the JSON transport of the injection API.
 func Build(m Message) ([]byte, error) {
 	if m.Text == "" && m.HTML == "" {
 		return nil, errors.New("render: a message needs a text or an HTML body")
@@ -105,56 +107,72 @@ func Build(m Message) ([]byte, error) {
 		h.Set(name, m.Headers[name])
 	}
 
+	content, err := contentOf(m)
+	if err != nil {
+		return nil, err
+	}
+	for fields := content.header.Fields(); fields.Next(); {
+		h.Set(fields.Key(), fields.Value())
+	}
+
 	var buf bytes.Buffer
-	switch {
-	case m.Text != "" && m.HTML != "":
-		w, err := mail.CreateInlineWriter(&buf, h)
-		if err != nil {
-			return nil, err
-		}
-		// multipart/alternative: the richest part goes last.
-		if err := writePart(w, "text/plain", m.Text); err != nil {
-			return nil, err
-		}
-		if err := writePart(w, "text/html", m.HTML); err != nil {
-			return nil, err
-		}
-		if err := w.Close(); err != nil {
-			return nil, err
-		}
-	default:
-		ctype, body := "text/plain", m.Text
-		if m.HTML != "" {
-			ctype, body = "text/html", m.HTML
-		}
-		h.SetContentType(ctype, map[string]string{"charset": "utf-8"})
-		h.Set("Content-Transfer-Encoding", "quoted-printable")
-		w, err := mail.CreateSingleInlineWriter(&buf, h)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := io.WriteString(w, body); err != nil {
-			return nil, err
-		}
-		if err := w.Close(); err != nil {
-			return nil, err
-		}
+	buf.Grow(content.size())
+	if err := textproto.WriteHeader(&buf, h.Header.Header); err != nil {
+		return nil, err
+	}
+	if err := content.write(&buf); err != nil {
+		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
-func writePart(w *mail.InlineWriter, ctype, body string) error {
-	var ih mail.InlineHeader
-	ih.SetContentType(ctype, map[string]string{"charset": "utf-8"})
-	ih.Set("Content-Transfer-Encoding", "quoted-printable")
-	pw, err := w.CreatePart(ih)
-	if err != nil {
-		return err
+// contentOf arranges the bodies and the attachments. In full, with every
+// level left out when it would hold a single part:
+//
+//	multipart/mixed
+//	├── multipart/alternative
+//	│   ├── text/plain
+//	│   └── multipart/related
+//	│       ├── text/html
+//	│       └── inline images
+//	└── attachments
+func contentOf(m Message) (part, error) {
+	var inline, attached []part
+	for _, a := range m.Attachments {
+		p, err := attachmentPart(a)
+		if err != nil {
+			return part{}, err
+		}
+		if a.ContentID != "" {
+			inline = append(inline, p)
+		} else {
+			attached = append(attached, p)
+		}
 	}
-	if _, err := io.WriteString(pw, body); err != nil {
-		return err
+	if len(inline) > 0 && m.HTML == "" {
+		return part{}, errors.New("render: an inline image needs an HTML body")
 	}
-	return pw.Close()
+
+	var content part
+	if m.HTML != "" {
+		content = textPart("text/html", m.HTML)
+		if len(inline) > 0 {
+			// RFC 2387 requires the type of the root part.
+			content = group("multipart/related", map[string]string{"type": "text/html"},
+				append([]part{content}, inline...)...)
+		}
+	}
+	switch {
+	case m.HTML == "":
+		content = textPart("text/plain", m.Text)
+	case m.Text != "":
+		// The richest alternative goes last.
+		content = group("multipart/alternative", nil, textPart("text/plain", m.Text), content)
+	}
+	if len(attached) > 0 {
+		content = group("multipart/mixed", nil, append([]part{content}, attached...)...)
+	}
+	return content, nil
 }
 
 func addressList(addrs []domain.Address) []*mail.Address {

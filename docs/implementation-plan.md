@@ -198,7 +198,7 @@ Objectif : un envoi réel de bout en bout, et lever les inconnues de l'intégrat
 3. **Suppressions** : alimentation par `ingest` (bounces durs, plaintes, bounces temporaires répétés), `/v1/suppressions`, vérification à l'acceptation et re-vérification dans `dispatch`.
 4. **Webhooks signés** : Standard Webhooks, file équitable, échéancier de retries, statut `dead` et rejeu, dialer anti-SSRF, désactivation après 3 jours d'échecs.
 5. **Métriques et alertes** : les métriques prévues, le label `provider` dérivé des MX, `PrometheusRule`, `ServiceMonitor` et les trois dashboards.
-6. **Compléments de l'API** : recherche par curseur, `/v1/events` (horizon sûr), job `stats_hourly`, quotas par jetons loués, templates `html/template` + `text/template` avec variables et plafonds de taille, pièces jointes, durée de conservation des messages et des événements *(hors feuille de route ; MJML vient en v1.0)*.
+6. **Compléments de l'API** : recherche par curseur, `/v1/events` (horizon sûr), job `stats_hourly`, quotas par jetons loués, templates `html/template` + `text/template` avec variables et plafonds de taille, [pièces jointes](architecture.md#pièces-jointes-et-images-intégrées) (faites), durée de conservation des messages et des événements *(hors feuille de route ; MJML vient en v1.0)*.
 7. **e2e sur kind** : envoi par l'API, bounce simulé, webhook reçu, redémarrage de KumoMTA.
 
 **Jalon 2 — e2e verts, premier utilisateur externe** : tous les e2e passent en CI, et un premier utilisateur externe envoie en production depuis son propre domaine.
