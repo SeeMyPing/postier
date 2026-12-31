@@ -68,12 +68,18 @@ local SIGNED_HEADERS = {
 -- requires both to be signed (RFC 8058, section 4). They are left out of the
 -- signature otherwise: a mailing list adds its own List-Unsubscribe, which
 -- must not invalidate a message that had none.
+--
+-- Each one is listed twice. DKIM matches the names of h= from the bottom of
+-- the header up, so a single entry leaves room for a second field on top,
+-- with another link, under a signature that is still valid. The extra entry
+-- signs the absence of that second field (RFC 6376, section 8.15).
 local SIGNED_WHEN_PRESENT = { 'List-Unsubscribe', 'List-Unsubscribe-Post' }
 
 local function headers_to_sign(msg)
   local headers = { table.unpack(SIGNED_HEADERS) }
   for _, name in ipairs(SIGNED_WHEN_PRESENT) do
     if msg:get_first_named_header_value(name) then
+      table.insert(headers, name)
       table.insert(headers, name)
     end
   end

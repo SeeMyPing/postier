@@ -155,6 +155,12 @@ func (v *verifier) check(raw []byte, sent map[string]string) error {
 		if _, err := v.signedHeaders(altered); err == nil {
 			return fmt.Errorf("the signature is still valid with %s altered", name)
 		}
+		// Nor can a second one be put above it, where a mailbox provider may
+		// read it instead.
+		added := append([]byte(name+": <https://evil.example/>\r\n"), raw...)
+		if _, err := v.signedHeaders(added); err == nil {
+			return fmt.Errorf("the signature is still valid with a second %s", name)
+		}
 	}
 	return nil
 }

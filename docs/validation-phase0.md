@@ -182,12 +182,14 @@ La désinscription en un clic exige que `List-Unsubscribe` et `List-Unsubscribe-
 
 Pourquoi cette condition, alors que les autres champs sont listés dans tous les cas : KumoMTA garde dans `h=` un champ absent du message, comme `Reply-To`, et l'ajouter ensuite casse la signature. C'est voulu pour `Reply-To`, pas ici : une liste de diffusion ajoute son propre `List-Unsubscribe` aux messages qu'elle relaie, et invaliderait un message qui n'en avait pas.
 
+Quand il est présent, chaque en-tête est inscrit **deux fois** dans `h=`. DKIM associe les noms de `h=` aux champs en partant du bas : avec une seule mention, un second `List-Unsubscribe` ajouté au-dessus du premier laissait la signature valide, et une messagerie pouvait lire ce lien-là. La seconde mention signe l'absence d'un autre champ du même nom (RFC 6376, section 8.15). Contrepartie : une liste de diffusion qui ajoute son `List-Unsubscribe` à un message qui en portait déjà un invalide la signature. C'est l'effet voulu, le lien de l'expéditeur n'étant alors plus le seul.
+
 Vérifié sur le banc par `make bench-dkim`. Le test envoie par l'API, relit le message livré dans Mailpit et valide sa signature avec `emersion/go-msgauth`, une implémentation indépendante de KumoMTA :
 
 | Message envoyé | Signature | En-têtes de désinscription dans `h=` | Contre-épreuve |
 | --- | --- | --- | --- |
-| Les deux en-têtes, URL repliée sur plusieurs lignes | valide | les deux | modifier l'un ou l'autre l'invalide |
-| `List-Unsubscribe` seul (`mailto:`) | valide | `List-Unsubscribe` | le modifier l'invalide ; un `List-Unsubscribe-Post` ajouté en route ne l'invalide pas, mais n'est pas couvert |
+| Les deux en-têtes, URL repliée sur plusieurs lignes | valide | les deux, deux fois chacun | modifier l'un ou l'autre, ou en ajouter un second, l'invalide |
+| `List-Unsubscribe` seul (`mailto:`) | valide | `List-Unsubscribe`, deux fois | le modifier ou en ajouter un second l'invalide ; un `List-Unsubscribe-Post` ajouté en route ne l'invalide pas, mais n'est pas couvert |
 | Aucun des deux | valide | aucun | en ajouter un en route ne l'invalide pas |
 
 Avec l'ancienne politique, le même test échoue sur les deux premiers messages. Il a besoin du banc, donc la CI ne le lance pas : à relancer quand la politique ou la version de KumoMTA change.

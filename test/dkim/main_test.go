@@ -70,7 +70,13 @@ func TestCheck(t *testing.T) {
 		want string // substring of the error, empty when the check passes
 	}{
 		"both signed": {
-			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe, unsubscribePost), oneClickHeaders, "",
+			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe, unsubscribe, unsubscribePost, unsubscribePost), oneClickHeaders, "",
+		},
+		"unsubscribe signed once": {
+			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe, unsubscribePost, unsubscribePost), oneClickHeaders, "still valid with a second List-Unsubscribe",
+		},
+		"post signed once": {
+			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe, unsubscribe, unsubscribePost), oneClickHeaders, "still valid with a second List-Unsubscribe-Post",
 		},
 		"none": {
 			sign(t, key, base+body, "From", "Subject"), nil, "",
@@ -79,7 +85,7 @@ func TestCheck(t *testing.T) {
 			sign(t, key, base+oneClick+body, "From", "Subject"), oneClickHeaders, "List-Unsubscribe is not signed",
 		},
 		"post not signed": {
-			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe), oneClickHeaders, "List-Unsubscribe-Post is not signed",
+			sign(t, key, base+oneClick+body, "From", "Subject", unsubscribe, unsubscribe), oneClickHeaders, "List-Unsubscribe-Post is not signed",
 		},
 		"signed while absent": {
 			sign(t, key, base+body, "From", "Subject", unsubscribe), nil, "signed but absent",
