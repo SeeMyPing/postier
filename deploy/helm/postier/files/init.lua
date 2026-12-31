@@ -50,6 +50,42 @@ local function section(name)
   return load_data()[name] or {}
 end
 
+-- Header fields covered by the DKIM signature of every message. A field that
+-- is listed but absent is signed as absent: adding it later breaks the
+-- signature.
+local SIGNED_HEADERS = {
+  'From',
+  'To',
+  'Subject',
+  'Date',
+  'Message-ID',
+  'Reply-To',
+  'MIME-Version',
+  'Content-Type',
+}
+
+-- Signed too, but only when the message carries them. One-click unsubscribe
+-- requires both to be signed (RFC 8058, section 4). They are left out of the
+-- signature otherwise: a mailing list adds its own List-Unsubscribe, which
+-- must not invalidate a message that had none.
+--
+-- Each one is listed twice. DKIM matches the names of h= from the bottom of
+-- the header up, so a single entry leaves room for a second field on top,
+-- with another link, under a signature that is still valid. The extra entry
+-- signs the absence of that second field (RFC 6376, section 8.15).
+local SIGNED_WHEN_PRESENT = { 'List-Unsubscribe', 'List-Unsubscribe-Post' }
+
+local function headers_to_sign(msg)
+  local headers = { table.unpack(SIGNED_HEADERS) }
+  for _, name in ipairs(SIGNED_WHEN_PRESENT) do
+    if msg:get_first_named_header_value(name) then
+      table.insert(headers, name)
+      table.insert(headers, name)
+    end
+  end
+  return headers
+end
+
 -------------------------------------------------------------------------------
 -- Startup
 -------------------------------------------------------------------------------
@@ -173,16 +209,7 @@ kumo.on('http_message_generated', function(msg, auth_info)
   msg:dkim_sign(kumo.dkim.rsa_sha256_signer {
     domain = from_domain,
     selector = dom.selector,
-    headers = {
-      'From',
-      'To',
-      'Subject',
-      'Date',
-      'Message-ID',
-      'Reply-To',
-      'MIME-Version',
-      'Content-Type',
-    },
+    headers = headers_to_sign(msg),
     key = dom.key_file,
   })
 end)

@@ -13,6 +13,9 @@ SQLC          := go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
 SETUP_ENVTEST  := go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
 
+# The public development key of compose.yaml.
+BENCH_API_KEY ?= pst_test_siyd5ddj_E8h8Jtb0LlgMfGZXzBmgyeX5diTL9iQQraCQV9EDJbU
+
 TEST_DB_PORT ?= 55432
 TEST_DB_URL  := postgres://postgres:test@localhost:$(TEST_DB_PORT)/postgres
 
@@ -86,6 +89,11 @@ bench-down: ## Stop the test bench and delete its data
 .PHONY: milestone
 milestone: ## Phase 0 milestone: 10 000 messages while ingest and dispatch are killed
 	CONTAINER=$(CONTAINER) hack/milestone.sh 10000
+
+.PHONY: bench-dkim
+bench-dkim: ## Check the DKIM signature of the unsubscribe headers on the test bench
+	@$(COMPOSE) exec -T kumomta cat /opt/kumomta/etc/dkim/acme.test.pst1.key | \
+		POSTIER_API_KEY=$(BENCH_API_KEY) go run ./test/dkim
 
 .PHONY: capture
 capture: ## Refresh internal/kumo/testdata from a capture directory: make capture DIR=…

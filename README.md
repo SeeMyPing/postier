@@ -131,6 +131,7 @@ make test              # tests unitaires, avec le détecteur de courses
 make test-integration  # idem, plus les tests sur un vrai Postgres
 make lint              # golangci-lint
 make generate          # sqlc, OpenAPI, copie de la politique dans le chart
+make bench-dkim        # validation DKIM des en-têtes de désinscription, sur le banc démarré
 make milestone         # 10 000 messages pendant qu'ingest et dispatch sont tués
 ```
 
@@ -156,7 +157,7 @@ internal/dnscheck/   vérification DNS : serveurs autoritaires, DKIM, SPF, DMARC
 kumo/policy/         politique Lua de KumoMTA, fixe
 db/                  migrations et requêtes SQL
 deploy/              chart Helm, banc compose
-test/                smtpsink, test du jalon, capture des records de référence
+test/                smtpsink, test du jalon, validation DKIM sur le banc, capture des records de référence
 ```
 
 Le format des log records de KumoMTA est testé sur des records réels, capturés sur la version épinglée (`internal/kumo/testdata`). À chaque montée de version : relancer la capture avec `postier ingest --capture-dir`, puis `make capture DIR=…`, et relire le diff.
