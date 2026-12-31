@@ -95,6 +95,10 @@ kumo.on('init', function()
   kumo.start_http_listener {
     listen = listen.http or '0.0.0.0:8000',
     trusted_hosts = { '127.0.0.1', '::1' },
+    -- The default of 2 MB would permanently reject a message with a large
+    -- attachment after Postier accepted it. Postier bounds a message to
+    -- 25 MiB, which JSON escaping at most doubles.
+    request_body_limit = 64 * 1024 * 1024,
   }
 
   -- Inbound SMTP, for asynchronous bounces and feedback loops only. Nobody
@@ -103,6 +107,9 @@ kumo.on('init', function()
   kumo.start_esmtp_listener {
     listen = listen.smtp or '0.0.0.0:2525',
     hostname = load_data().hostname,
+    -- A complaint often quotes the whole message: leave room for the
+    -- largest one Postier sends (25 MiB), or the complaint would be lost.
+    max_message_size = 32 * 1024 * 1024,
   }
 
   if hook.batch_size and hook.batch_size < 1 then

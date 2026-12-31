@@ -19,7 +19,7 @@ const (
 
 // maxContentSize caps what DecodeContent will inflate, whatever the
 // compressed size claims: 64 MiB is above the largest message Postier
-// accepts (25 MB by default).
+// accepts (25 MiB, accept.Limits).
 const maxContentSize = 64 << 20
 
 var (

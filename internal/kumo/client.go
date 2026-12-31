@@ -92,12 +92,18 @@ type injectResponse struct {
 // spool and a Reception record will follow.
 func (c *Client) Inject(ctx context.Context, in Injection) error {
 	// The API takes the message as a JSON string. Postier only produces
-	// ASCII messages (encoded headers, quoted-printable bodies); anything
+	// ASCII messages (encoded headers, quoted-printable or base64 bodies); anything
 	// else would be silently altered by the JSON encoder.
 	if !utf8.Valid(in.Content) {
 		return fmt.Errorf("%w: content is not valid UTF-8", ErrRejected)
 	}
-	body, err := json.Marshal(injectRequest{
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	// By default "<" takes six bytes (\u003c). Without this escaping, JSON at
+	// most doubles the size of a message, which is what the policy's
+	// request_body_limit counts on.
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(injectRequest{
 		EnvelopeSender: in.EnvelopeSender,
 		Content:        string(in.Content),
 		Recipients: []injectRecipient{{
@@ -119,7 +125,7 @@ func (c *Client) Inject(ctx context.Context, in Injection) error {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, &body)
 	if err != nil {
 		return err
 	}

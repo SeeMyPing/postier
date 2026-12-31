@@ -227,6 +227,32 @@ type AddSuppressionRequest struct {
 // AddSuppressionRequestScope `tenant` requires the `admin` scope.
 type AddSuppressionRequestScope string
 
+// Attachment defines model for Attachment.
+type Attachment struct {
+	// Content The file, in standard base64 (RFC 4648 §4) with padding.
+	//
+	// Example: JVBERi0xLjcK
+	Content string `json:"content"`
+
+	// ContentId Makes the file an inline image of the HTML body, which shows it
+	// with `<img src="cid:…">`. Unique in the request, without angle
+	// brackets. Requires `html`.
+	//
+	//
+	// Example: logo
+	ContentId *string `json:"content_id,omitempty"`
+
+	// ContentType Media type of the file. `multipart/*` and `message/*` are refused.
+	//
+	// Example: application/pdf
+	ContentType string `json:"content_type"`
+
+	// Filename Name shown to the recipient, at most 255 bytes in UTF-8. Accents are fine, control characters are refused.
+	//
+	// Example: Facture décembre.pdf
+	Filename string `json:"filename"`
+}
+
 // Email defines model for Email.
 type Email struct {
 	// Attempts Delivery attempts made so far.
@@ -302,6 +328,11 @@ type ProblemCode string
 
 // SendEmailRequest defines model for SendEmailRequest.
 type SendEmailRequest struct {
+	// Attachments Files and inline images, at most 20 and 15 MiB in total before
+	// base64. The whole message must also stay under 25 MiB once
+	// encoded. Above either size: `413`.
+	Attachments *[]Attachment `json:"attachments,omitempty"`
+
 	// From Sender, with an optional display name. Its domain must be a verified sending domain of the project.
 	//
 	// Example: Acme <no-reply@notifications.acme.fr>

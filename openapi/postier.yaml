@@ -305,6 +305,44 @@ components:
           description: Free key-value pairs, returned with the message and, later, in webhooks.
           additionalProperties:
             type: string
+        attachments:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Attachment"
+          description: |
+            Files and inline images, at most 20 and 15 MiB in total before
+            base64. The whole message must also stay under 25 MiB once
+            encoded. Above either size: `413`.
+
+    Attachment:
+      type: object
+      required: [filename, content_type, content]
+      additionalProperties: false
+      properties:
+        filename:
+          type: string
+          maxLength: 255
+          description: Name shown to the recipient, at most 255 bytes in UTF-8. Accents are fine, control characters are refused.
+          example: Facture décembre.pdf
+        content_type:
+          type: string
+          maxLength: 255
+          description: Media type of the file. `multipart/*` and `message/*` are refused.
+          example: application/pdf
+        content:
+          type: string
+          description: The file, in standard base64 (RFC 4648 §4) with padding.
+          example: JVBERi0xLjcK
+        content_id:
+          type: string
+          maxLength: 128
+          pattern: "^[A-Za-z0-9._+@-]+$"
+          description: |
+            Makes the file an inline image of the HTML body, which shows it
+            with `<img src="cid:…">`. Unique in the request, without angle
+            brackets. Requires `html`.
+          example: logo
 
     SendEmailResponse:
       type: object

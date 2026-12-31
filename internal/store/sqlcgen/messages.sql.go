@@ -24,6 +24,17 @@ func (q *Queries) EnsurePartitions(ctx context.Context, weeksAhead int32) (int32
 	return created, err
 }
 
+const getContentMime = `-- name: GetContentMime :one
+SELECT mime FROM message_contents WHERE id = $1
+`
+
+func (q *Queries) GetContentMime(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getContentMime, id)
+	var mime []byte
+	err := row.Scan(&mime)
+	return mime, err
+}
+
 const getMessage = `-- name: GetMessage :one
 SELECT id, batch_id, source, from_addr, rcpt_addr, subject, status, status_at,
        attempts, tags, metadata, created_at
@@ -75,16 +86,18 @@ func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (GetMess
 const getMessageForDispatch = `-- name: GetMessageForDispatch :one
 SELECT m.id, m.tenant_id, m.project_id, m.status, m.rcpt_addr, m.rcpt_hash, m.trace_id, m.created_at,
        d.domain AS sending_domain, d.return_path_domain, d.verified_at AS domain_verified_at,
-       c.encoding AS content_encoding, c.mime AS content_mime
+       c.id AS content_id, c.encoding AS content_encoding, c.size_bytes AS content_size,
+       (CASE WHEN c.size_bytes <= $1::int THEN c.mime END)::bytea AS content_mime
 FROM messages m
 JOIN sending_domains d ON d.id = m.sending_domain_id
 LEFT JOIN message_contents c ON c.id = m.content_id
-WHERE m.id = $1 AND m.created_at = $2
+WHERE m.id = $2 AND m.created_at = $3
 `
 
 type GetMessageForDispatchParams struct {
-	ID        uuid.UUID
-	CreatedAt time.Time
+	MaxInlineBytes int32
+	ID             uuid.UUID
+	CreatedAt      time.Time
 }
 
 type GetMessageForDispatchRow struct {
@@ -99,12 +112,16 @@ type GetMessageForDispatchRow struct {
 	SendingDomain    string
 	ReturnPathDomain string
 	DomainVerifiedAt *time.Time
+	ContentID        *uuid.UUID
 	ContentEncoding  *string
+	ContentSize      *int32
 	ContentMime      []byte
 }
 
+// A body above max_inline_bytes is not returned, only its size: dispatch
+// decides when it can afford to load it, with GetContentMime.
 func (q *Queries) GetMessageForDispatch(ctx context.Context, arg GetMessageForDispatchParams) (GetMessageForDispatchRow, error) {
-	row := q.db.QueryRow(ctx, getMessageForDispatch, arg.ID, arg.CreatedAt)
+	row := q.db.QueryRow(ctx, getMessageForDispatch, arg.MaxInlineBytes, arg.ID, arg.CreatedAt)
 	var i GetMessageForDispatchRow
 	err := row.Scan(
 		&i.ID,
@@ -118,7 +135,9 @@ func (q *Queries) GetMessageForDispatch(ctx context.Context, arg GetMessageForDi
 		&i.SendingDomain,
 		&i.ReturnPathDomain,
 		&i.DomainVerifiedAt,
+		&i.ContentID,
 		&i.ContentEncoding,
+		&i.ContentSize,
 		&i.ContentMime,
 	)
 	return i, err

@@ -176,6 +176,23 @@ Non fait dans ce lot, à reprendre :
 - Le droit de l'opérateur sur les Secrets couvre tout le cluster : RBAC ne sait pas filtrer par étiquette.
 - En `hostNetwork` et en production, la vérification DNS réelle par l'opérateur n'a pas été exercée : le VPS de test a été rendu avant ce lot.
 
+## v0.1 : pièces jointes et images intégrées (31 décembre 2026)
+
+Le contrat et les limites sont dans le [document d'architecture](architecture.md#pièces-jointes-et-images-intégrées), qui n'en disait rien jusque-là.
+
+`make bench-attachments` envoie des fichiers par l'API et compare, octet par octet, ce que Mailpit a reçu après signature et livraison par KumoMTA : noms accentués, en japonais, avec emoji ou guillemets, CSV en windows-1252, image intégrée, 20 fichiers, 15 Mio. Tout est reçu intact. Il vérifie aussi les refus.
+
+Ce que le banc a appris :
+
+| Constat | Conséquence |
+| --- | --- |
+| L'API d'injection de KumoMTA refuse par défaut une requête de plus de **2 Mo** (`413`). Postier avait déjà répondu `202` : le message finissait `rejected`. Le défaut existait avant les pièces jointes, pour un corps HTML de plus de 2 Mo. | La politique fixe `request_body_limit` à 64 Mio. Le JSON d'injection n'échappe plus `<`, `>` et `&` sur six octets : il fait au plus le double du message, donc 50 Mio. |
+| Le listener entrant refuse par défaut un message de plus de 20 Mo. Une plainte qui cite en entier un gros message était perdue (`552`), et l'adresse n'était pas supprimée. | `max_message_size` à 32 Mio. |
+| Un fichier de 15 Mio envoyé à 50 destinataires a fait tuer `dispatch` par manque de mémoire, sur un banc limité à 3 Gio : 32 injections de front, chacune avec plusieurs copies du message. | `dispatch` n'injecte que 4 messages de plus de 1 Mio à la fois par replica. Les autres retournent dans la file une seconde, sans bloquer les petits messages. Même envoi, même banc : aucun redémarrage, 50 messages livrés en 2 min 24 s, sans doublon. L'attente vient de KumoMTA, à court de mémoire à son tour : il répond `503` et `dispatch` réessaie. |
+| `go-message` écrit un nom accentué en « encoded-word » entre guillemets, ce que la RFC 2047 interdit, et refuse un fichier texte qui n'est pas en UTF-8. | L'arbre MIME est écrit avec la couche basse de cette bibliothèque, et les noms selon la RFC 2231 (`filename*=utf-8''…`). |
+
+Reste à faire : l'API garde elle aussi une requête entière en mémoire, sans borne sur le nombre de grosses requêtes simultanées. Les quotas par tenant y répondront ; d'ici là, dimensionner la mémoire d'`api` en conséquence.
+
 ## Ce qui n'est pas dans la phase 0
 
 - Webhooks : v0.1. SMTP de soumission : plus tard, sans date. Les suppressions et l'opérateur, lots 1 et 2, sont faits.
