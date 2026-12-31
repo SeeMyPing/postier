@@ -45,7 +45,7 @@ Postier ne fait pas le travail lourd en CPU : KumoMTA, en Rust, gère la file, l
 | Pas de constructeur MIME correct dans la stdlib | `emersion/go-message` |
 | Le support OpenAPI 3.1 est partiel dans oapi-codegen | voir le point 2.13 |
 
-**Langages secondaires, inévitables mais à garder petits** : du **Lua** pour la politique KumoMTA (une politique fixe qui lit des données générées, sans logique métier) et du **TypeScript/SvelteKit** pour la console, statique, à partir de la v0.5.
+**Langage secondaire, inévitable mais à garder petit** : du **Lua** pour la politique KumoMTA (une politique fixe qui lit des données générées, sans logique métier).
 
 ---
 
@@ -193,14 +193,13 @@ Objectif : un envoi réel de bout en bout, et lever les inconnues de l'intégrat
 
 ### v0.1 — MVP
 
-1. **Soumission SMTP** (`smtpd`) : 587 avec STARTTLS et 465 en TLS implicite, rechargement à chaud des certificats cert-manager, **PROXY protocol** (`pires/go-proxyproto`) pour connaître l'IP réelle derrière le LoadBalancer, limitation des tentatives d'AUTH par IP, budget mémoire global (sémaphore en octets × taille max), extraction puis retrait des en-têtes `X-Postier-*`.
-2. **CRD et opérateur** : `SendingDomain`, `ApiCredential`, `WebhookEndpoint`, rendu des données KumoMTA, finalizers, synchronisation vers la base. Le chart Helm continue de déployer les rôles : `PostierCluster` vient en v0.5.
-3. **Vérification DNS et DKIM** : génération des clés, conditions de statut, résolution directe des serveurs autoritaires, mode `external-dns` via `DNSEndpoint`, rotation (publication, attente de propagation, bascule, retrait à J+7) *(hors feuille de route)*. Un domaine non vérifié ne peut pas envoyer.
-4. **Suppressions** : alimentation par `ingest` (bounces durs, plaintes, bounces temporaires répétés), `/v1/suppressions`, vérification à l'acceptation et re-vérification dans `dispatch`.
-5. **Webhooks signés** : Standard Webhooks, file équitable, échéancier de retries, statut `dead` et rejeu, dialer anti-SSRF, désactivation après 3 jours d'échecs.
-6. **Métriques et alertes** : les métriques prévues, le label `provider` dérivé des MX, `PrometheusRule`, `ServiceMonitor` et les trois dashboards.
-7. **Compléments de l'API** : recherche par curseur, `/v1/events` (horizon sûr), job `stats_hourly`, quotas par jetons loués, templates `html/template` + `text/template` avec variables et plafonds de taille *(hors feuille de route ; MJML vient en v1.0)*.
-8. **e2e sur kind** : envoi API et SMTP, bounce simulé, webhook reçu, redémarrage de KumoMTA.
+1. **CRD et opérateur** : `SendingDomain`, `ApiCredential`, `WebhookEndpoint`, rendu des données KumoMTA, finalizers, synchronisation vers la base. Le chart Helm continue de déployer les rôles : `PostierCluster` vient en v0.5.
+2. **Vérification DNS et DKIM** : génération des clés, conditions de statut, résolution directe des serveurs autoritaires, mode `external-dns` via `DNSEndpoint`, rotation (publication, attente de propagation, bascule, retrait à J+7) *(hors feuille de route)*. Un domaine non vérifié ne peut pas envoyer.
+3. **Suppressions** : alimentation par `ingest` (bounces durs, plaintes, bounces temporaires répétés), `/v1/suppressions`, vérification à l'acceptation et re-vérification dans `dispatch`.
+4. **Webhooks signés** : Standard Webhooks, file équitable, échéancier de retries, statut `dead` et rejeu, dialer anti-SSRF, désactivation après 3 jours d'échecs.
+5. **Métriques et alertes** : les métriques prévues, le label `provider` dérivé des MX, `PrometheusRule`, `ServiceMonitor` et les trois dashboards.
+6. **Compléments de l'API** : recherche par curseur, `/v1/events` (horizon sûr), job `stats_hourly`, quotas par jetons loués, templates `html/template` + `text/template` avec variables et plafonds de taille, pièces jointes, durée de conservation des messages et des événements *(hors feuille de route ; MJML vient en v1.0)*.
+7. **e2e sur kind** : envoi par l'API, bounce simulé, webhook reçu, redémarrage de KumoMTA.
 
 **Jalon 2 — e2e verts, premier utilisateur externe** : tous les e2e passent en CI, et un premier utilisateur externe envoie en production depuis son propre domaine.
 
@@ -211,8 +210,7 @@ Objectif : un envoi réel de bout en bout, et lever les inconnues de l'intégrat
 3. **Chauffe des IP** : `WarmupPlan`, plafonds par IP et par fournisseur, débordement vers les IP chaudes, état de chauffe exposé dans le statut de l'`IPPool`.
 4. **Throttles partagés** : Valkey dès qu'il y a plus d'un nœud MTA, `tsa-daemon` avec un petit PVC.
 5. **Tracking opt-in**, désactivé par défaut : URLs signées par HMAC (pas d'open redirect), marquage des ouvertures automatiques (Apple MPP, scanners), certificats par domaine de tracking.
-6. **Console en lecture** : SvelteKit statique, servie par `api`.
-7. **Cycle de vie du cluster** *(hors feuille de route, requis par le jalon 3)* : `PostierCluster` (l'opérateur déploie les rôles, le StatefulSet KumoMTA et CloudNativePG si demandé), scale-up et **drain** automatisés, `postier recover --node` et alerte `PostierOrphanedMessages`, traces OTel liées de l'API jusqu'à l'`ingest`.
+6. **Cycle de vie du cluster** *(hors feuille de route, requis par le jalon 3)* : `PostierCluster` (l'opérateur déploie les rôles, le StatefulSet KumoMTA et CloudNativePG si demandé), scale-up et **drain** automatisés, `postier recover --node` et alerte `PostierOrphanedMessages`, traces OTel liées de l'API jusqu'à l'`ingest`.
 
 **Jalon 3 — test de reprise réussi, charge mesurée** : bascule CloudNativePG et perte d'un nœud KumoMTA chronométrées, sans perte de message accepté ; débit et lag mesurés avec k6, et RPO/RTO publiés. Deux tenants isolés, avec un test qui prouve qu'un bug applicatif sans `tenant_id` ne lit rien.
 
@@ -223,7 +221,7 @@ Objectif : un envoi réel de bout en bout, et lever les inconnues de l'intégrat
 3. **Templates MJML** : compilation à l'enregistrement par mrml-wasm (wazero), `templates` + `template_versions` immuables.
 4. **Envois programmés** : état `scheduled`, `send_at` porté par un job River planifié, `POST /v1/emails/{id}/cancel` avec re-vérification du statut dans `dispatch`.
 5. **Audit de sécurité** : revue externe, chaos (pod KumoMTA tué en plein envoi), 72 h de charge soutenue ; `DELETE /v1/recipients/{address}` sur toutes les partitions et journal d'audit *(hors feuille de route)*.
-6. **Doc et SDK** : SDK publiés sous Apache-2.0 ou MIT, documentation d'exploitation ; supply chain complète (build avec `ko` ou goreleaser, images distroless multi-arch, signature cosign keyless, SBOM, provenance SLSA, chart OCI sur GHCR, bot CLA).
+6. **Doc et SDK** : SDK publiés sous Apache-2.0 ou MIT, documentation d'exploitation ; supply chain complète (build avec `ko` ou goreleaser, images distroless multi-arch, signature cosign keyless, SBOM, provenance SLSA, chart OCI sur GHCR). Le CLA est posé dès la v0.1.
 
 ---
 
@@ -249,3 +247,9 @@ Tranchées le 14 novembre 2026.
 - **D2 — Projets : une CRD `Project`**, dans le namespace du tenant, référencée par `SendingDomain` et `ApiCredential`. À poser avec les CRD de la v0.1.
 - **D3 — Stockage des corps : Postgres ou S3, selon la configuration.** Postgres reste le défaut, sans dépendance de plus. Un stockage objet compatible S3 se choisit à l'installation, pour ne pas faire passer de gros corps par le WAL répliqué. **État :** seul Postgres est implémenté ; le corps passe déjà par `store.EncodeContent` / `DecodeContent` et sa purge par un seul job, les deux points où S3 se branchera. Avec S3, l'écriture de l'objet précède le commit : un objet orphelin est possible et la purge doit le ramasser.
 - **D4 — Garantie d'injection : au moins une fois**, avec le garde-fou du point 2.6. Implémentée et documentée dans [validation-phase0.md](validation-phase0.md#garantie-dinjection-décision-d4).
+
+Tranchées le 31 décembre 2026.
+
+- **D5 — Licence : AGPL-3.0 et droits commerciaux réservés.** Le code public est sous AGPL-3.0. L'auteur veut pouvoir vendre Postier en SaaS : les contributions externes demandent un CLA, et aucune n'est fusionnée avant qu'il soit en place.
+- **D6 — Pas d'interface web dans ce dépôt.** Postier est une API. L'interface sera un projet séparé, qui passera par l'API publique.
+- **D7 — Soumission SMTP : plus tard.** Ce n'est pas une priorité et aucun jalon n'en dépend.
