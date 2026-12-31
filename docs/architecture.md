@@ -613,12 +613,12 @@ Le chart n'installe que l'opérateur et les CRD. Le `PostierCluster` déclenche 
 
 ### Licence
 
-Postier est sous **AGPL-3.0 seule**, sans licence commerciale en parallèle (décision D5). C'est le choix de Postal, Hyvor Relay, useSend et Plunk.
+Double licence (décision D5) : le code est publié sous **AGPL-3.0**, et l'auteur garde le droit de l'exploiter sous d'autres conditions, notamment pour vendre une offre hébergée (SaaS) ou une licence commerciale.
 
-- **Contributions sous la même licence**, sans CLA ni signature.
+- **CLA pour les contributeurs externes** : la double licence suppose d'avoir les droits nécessaires sur tout le code. Sans cet accord, l'offre hébergée devrait elle aussi publier ses modifications. Aucune contribution externe n'est fusionnée avant que le CLA soit en place.
 - **SDK et exemples sous licence permissive** (Apache-2.0 ou MIT) : un SDK sous AGPL intégré dans l'application d'un client poserait problème à beaucoup d'entreprises. Seul le serveur est sous AGPL.
 - **KumoMTA reste compatible** : sous Apache-2.0, combinable avec du code AGPL-3.0, et de toute façon déployé comme image séparée.
-- **Ce que l'AGPL impose** : qui modifie Postier et l'expose en réseau doit publier ses modifications. Un usage interne sans modification n'impose rien.
+- **Ce que l'AGPL impose** : qui modifie Postier et l'expose en réseau doit publier ses modifications. Un usage interne sans modification n'impose rien. Elle n'interdit pas à un tiers de vendre lui aussi Postier hébergé, à condition de respecter cette règle.
 - En-têtes SPDX `AGPL-3.0-only` dans chaque fichier du serveur.
 
 ## Feuille de route et risques

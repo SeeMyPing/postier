@@ -221,7 +221,7 @@ Objectif : un envoi réel de bout en bout, et lever les inconnues de l'intégrat
 3. **Templates MJML** : compilation à l'enregistrement par mrml-wasm (wazero), `templates` + `template_versions` immuables.
 4. **Envois programmés** : état `scheduled`, `send_at` porté par un job River planifié, `POST /v1/emails/{id}/cancel` avec re-vérification du statut dans `dispatch`.
 5. **Audit de sécurité** : revue externe, chaos (pod KumoMTA tué en plein envoi), 72 h de charge soutenue ; `DELETE /v1/recipients/{address}` sur toutes les partitions et journal d'audit *(hors feuille de route)*.
-6. **Doc et SDK** : SDK publiés sous Apache-2.0 ou MIT, documentation d'exploitation ; supply chain complète (build avec `ko` ou goreleaser, images distroless multi-arch, signature cosign keyless, SBOM, provenance SLSA, chart OCI sur GHCR).
+6. **Doc et SDK** : SDK publiés sous Apache-2.0 ou MIT, documentation d'exploitation ; supply chain complète (build avec `ko` ou goreleaser, images distroless multi-arch, signature cosign keyless, SBOM, provenance SLSA, chart OCI sur GHCR). Le CLA est posé dès la v0.1.
 
 ---
 
@@ -250,6 +250,6 @@ Tranchées le 14 novembre 2026.
 
 Tranchées le 31 décembre 2026.
 
-- **D5 — Licence : AGPL-3.0 seule.** Pas de licence commerciale, pas de CLA. Les contributions sont acceptées sous la même licence.
+- **D5 — Licence : AGPL-3.0 et droits commerciaux réservés.** Le code public est sous AGPL-3.0. L'auteur veut pouvoir vendre Postier en SaaS : les contributions externes demandent un CLA, et aucune n'est fusionnée avant qu'il soit en place.
 - **D6 — Pas d'interface web dans ce dépôt.** Postier est une API. L'interface sera un projet séparé, qui passera par l'API publique.
 - **D7 — Soumission SMTP : plus tard.** Ce n'est pas une priorité et aucun jalon n'en dépend.

@@ -178,3 +178,5 @@ Côté dépôt : `main` n'accepte que des PR dont le check `ready` est vert (rul
 ## Licence
 
 Le serveur est sous [AGPL-3.0-only](LICENSE). Chaque fichier porte son en-tête SPDX, vérifié par [REUSE](https://reuse.software) en CI. Les SDK et les exemples seront publiés sous licence permissive.
+
+L'auteur se réserve le droit de proposer aussi Postier sous d'autres conditions, dont une offre hébergée. Les contributions externes demanderont donc un accord de contribution (CLA), pas encore en place : d'ici là, elles ne peuvent pas être fusionnées. Les tickets, eux, sont bienvenus.
