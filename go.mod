@@ -1,6 +1,6 @@
 module github.com/SeeMyPing/postier
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/emersion/go-message v0.18.2
